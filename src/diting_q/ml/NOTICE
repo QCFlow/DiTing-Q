@@ -1,0 +1,26 @@
+ML-QEM fusion source notice (2026-10-15)
+
+The existing diting_q.ml QEMOS implementation has been extended at the user's
+explicit request using the same-origin local project my_work/mitigation_2666.
+Algorithm and data-contract sources:
+  module/machine_learning.py: encode_data_QEMOS and distribution regression
+  module/train.py, train_qem_model.py, train_qem_model2.py: sample generation,
+    paired ideal/noisy training records, RandomForestRegressor training
+  module/test.py: whole-circuit Hellinger/MSE/improvement evaluation
+  module/simulator.py: Qiskit and Tianyan execution contracts
+
+The integration is implemented in native DiTing-Q modules; the old source package
+is not imported. No old credentials, estimator binaries, or vendor SDK source
+are bundled. Usage and data contracts are documented in the repository-root
+使用手册.md (ML section) and docs/CONVENTIONS.md.
+
+The supplied mitigation_2666 directory contains no separate LICENSE file.
+This notice records provenance and does not infer or grant any additional
+license to that source. Existing DiTing-Q source/license notices remain applicable.
+
+2026-10-20 follow-up audit: the exact user-selected reference is
+my_work/test/误差缓解-超算/mitigation_2666. Its pure 22-feature encoder was
+checked numerically without importing platform code. Added validation-only
+configuration selection, source-lineage holdouts, native-gate coverage audits,
+optional residual targets, and persisted probability constraints. The local
+validation example is src/diting_q/examples/ml_fake_workflow.py.

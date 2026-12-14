@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }} / ${{ matrix.qiskit }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: '3.10'
+            qiskit: 'qiskit~=1.4.2'
+          - os: ubuntu-latest
+            python: '3.12'
+            qiskit: 'qiskit>=2,<3'
+          - os: windows-latest
+            python: '3.12'
+            qiskit: 'qiskit>=2,<3'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: python -m pip install -e ".[test]" "${{ matrix.qiskit }}"
+      - name: Test
+        run: python -m pytest
+      - name: Check entry points
+        run: |
+          diting-q-ml --help
+          diting-q-experiment --help
+
+  native-rem:
+    name: Native REM / Qiskit ${{ matrix.qiskit }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - qiskit: 'qiskit~=1.4.2'
+          - qiskit: 'qiskit>=2,<3'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install without external mitigation packages
+        run: python -m pip install -e ".[test]" "${{ matrix.qiskit }}"
+      - name: Test native kernels and blocked external imports
+        run: python -m pytest tests/test_native_readout.py tests/test_native_dd.py tests/test_rem_methods.py tests/test_optional_mthree.py tests/test_rem_audit.py tests/test_rem_platform_boundary.py tests/test_selection_contracts.py
+
+  distributions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build tools
+        run: python -m pip install build twine
+      - name: Build and inspect
+        run: |
+          python -m build
+          python -m twine check dist/*
+          python tools/check_distribution.py
+      - name: Install wheel independently of the source tree
+        run: |
+          python -m pip install dist/*.whl
+          python -I -c "import diting_q; print(diting_q.__version__, diting_q.__file__)"
+          diting-q-ml --help
+          diting-q-experiment --help

@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "DiTing-Q"
+version = "0.6.0"
+description = "Qiskit-native quantum error mitigation with offline, platform-independent workflows"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "GPL-3.0-only"
+license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "src/diting_q/ml/NOTICE"]
+authors = [{name = "DiTing-Q contributors"}]
+keywords = ["quantum-computing", "error-mitigation", "qiskit", "zne", "pec"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = ["numpy>=1.24", "scipy>=1.10", "qiskit>=1.4,<3"]
+
+[project.optional-dependencies]
+ml = ["scikit-learn>=1.2,<2"]
+simulation = ["qiskit-aer>=0.14"]
+ibm = ["qiskit-ibm-runtime>=0.35,<1"]
+qasm3 = ["qiskit-qasm3-import>=0.5"]
+test = ["pytest>=7,<10", "scikit-learn>=1.2,<2", "qiskit-aer>=0.14"]
+dev = ["pytest>=7,<10", "scikit-learn>=1.2,<2", "qiskit-aer>=0.14", "build>=1.2", "twine>=5"]
+
+[project.urls]
+Homepage = "https://github.com/QCFlow/DiTing-Q"
+Repository = "https://github.com/QCFlow/DiTing-Q"
+Issues = "https://github.com/QCFlow/DiTing-Q/issues"
+Documentation = "https://github.com/QCFlow/DiTing-Q/tree/main/docs"
+
+[project.scripts]
+diting-q-ml = "diting_q.ml.__main__:main"
+diting-q-experiment = "diting_q.experiment.__main__:main"
+
+[tool.setuptools]
+include-package-data = false
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["diting_q", "diting_q.*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+"diting_q.ml" = ["NOTICE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use DiTing-Q in research, cite this software and the relevant method papers."
+type: software
+title: DiTing-Q
+authors:
+  - name: DiTing-Q contributors
+version: 0.6.0
+license: GPL-3.0-only
+repository-code: https://github.com/QCFlow/DiTing-Q
+url: https://github.com/QCFlow/DiTing-Q
+abstract: Qiskit-native quantum error mitigation with offline, platform-independent workflows.

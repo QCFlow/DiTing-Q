@@ -1,0 +1,21 @@
+DiTing-Q
+Copyright (C) 2026 DiTing-Q contributors
+
+This project is distributed under the GNU General Public License, version 3
+(GPL-3.0-only). See LICENSE for the complete terms.
+
+Portions of the implementation are translated or adapted from Mitiq:
+Copyright (C) Unitary Foundation
+https://github.com/unitaryfoundation/mitiq
+Mitiq is distributed under the GNU General Public License, version 3.
+Original module-level source attributions are retained. DiTing-Q changes
+include native Qiskit circuits, offline construct/combine interfaces, result
+validation, and the corrections documented in README.zh-CN.md and CHANGELOG.md.
+
+Additional implementation provenance, including the user-supplied QEMOS and
+mitigation_2666 sources, is documented in THIRD_PARTY_NOTICES.md and in
+diting_q/ml/NOTICE. External SDKs, credentials, model binaries, and original
+external source trees are not included in this distribution.
+
+This notice records attribution; it does not replace LICENSE or grant rights
+to separately obtained third-party projects, data, models, or services.
