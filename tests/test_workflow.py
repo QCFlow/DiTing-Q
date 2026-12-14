@@ -11,7 +11,7 @@ from qiskit.circuit.library import XGate, HGate, RXGate, RYGate, CXGate
 from qiskit.quantum_info import Pauli, Statevector, SuperOp
 from qiskit.transpiler import InstructionProperties, Target
 
-from diting_q import ml, pea, pec, rem, techniques, zne
+from diting_q import cdr, ml, pea, pec, rem, techniques, zne
 from diting_q.workflow import (ArtifactContextError, MissingArtifactError, Technique, prepare)
 
 
@@ -131,6 +131,41 @@ def test_measurement_conversion_xyz(axis, angle, gate):
     for method in ('raw', 'REM', 'PT', 'ZNE', 'ML'):
         plan = prepare(c, method, observable=axis, artifacts=materials(c).get(method, {}))
         assert plan.run(exact_counts).value == pytest.approx(float(Statevector(c).expectation_value(Pauli(axis)).real))
+
+
+@pytest.mark.parametrize('method', techniques.TECHNIQUE_ORDER)
+@pytest.mark.parametrize('observable', ['X', 'Y', 'Z', 'I'])
+def test_every_technique_pauli_counts_contract(method, observable):
+    c = QuantumCircuit(1)
+    c.ry(.7, 0)
+    c.rz(.4, 0)
+    supplied = materials(c).get(method, {})
+    if method == 'SV':
+        supplied = {'selection': {'symmetries': ['I']}}
+    elif method == 'QSE':
+        supplied = {'check_operators': ['I'], 'hamiltonian': {'I': 1.}}
+    elif method == 'CDR':
+        # Independent training states with observable-specific labels; never
+        # borrow the target's ideal value as a regression training label.
+        training = []
+        for a, b in ((.1, .2), (1.4, 1.), (2.3, 2.)):
+            t = QuantumCircuit(1)
+            t.ry(a, 0)
+            t.rz(b, 0)
+            training.append(t)
+        supplied = {'training_circuits': training, 'ideal_results': [
+            float(Statevector(t).expectation_value(Pauli(observable)).real) for t in training]}
+    options = {
+        'ZNE': {'scale_factors': [1., 3.]},
+        'PEC': {'num_samples': 2, 'random_state': 7},
+        'PEC-model': {'num_samples': 2, 'random_state': 7},
+        'PEA': {'scale_factors': [1., 3.], 'num_samples': 2, 'random_state': 7},
+        'TEM': {'measurement_bases': ['X', 'Y', 'Z']},
+        'CDR': {'fit_function': cdr.linear_fit_function_no_intercept} if observable == 'I' else {},
+    }.get(method, {})
+    result = prepare(c, method, observable=observable, options=options, artifacts=supplied,
+                     compile_circuit=native_compiler if method == 'DD' else None).run(exact_counts)
+    assert result.value == pytest.approx(float(Statevector(c).expectation_value(Pauli(observable)).real), abs=1e-7)
 
 
 def test_zne_multisample_offline_matches_convenience_and_validates_raw_data():

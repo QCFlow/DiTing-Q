@@ -1,6 +1,14 @@
 # Changelog
 
+English | [简体中文](CHANGELOG.zh-CN.md)
+
 ## Unreleased
+
+- Cover I/X/Y/Z readout across all 13 shared counts-workflow labels. Add commuting
+  Pauli syndrome circuits for SV and arbitrary-Pauli two-copy Hadamard tests for
+  VD, retaining the local-Z fast path and offline APIs.
+- Provide Chinese/English documentation pairs and language navigation; remove
+  homepage update announcements and check documentation/distribution coverage.
 
 - Fix REM console output on Windows legacy encodings: keep Bayesian progress
   messages and CompleteMatrix condition warnings ASCII-compatible. Exercise

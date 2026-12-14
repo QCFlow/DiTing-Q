@@ -1,6 +1,8 @@
-# 发布检查
+# Release checklist
 
-在仓库根目录执行：
+English | [简体中文](RELEASE_CHECKLIST.zh-CN.md)
+
+Run from the repository root:
 
 ```bash
 python -m pip install -e ".[dev]"
@@ -13,13 +15,13 @@ diting-q-experiment --help
 git diff --check
 ```
 
-| 检查项 | 要求 |
+| Check | Requirement |
 |---|---|
-| 版本 | `pyproject.toml`、包版本、变更记录与发行标签一致 |
-| wheel | 包含 `diting_q`、CLI 入口、许可与来源声明；隔离安装后可导入 |
-| 源码包 | 包含源码、测试、必要文档、配置与贡献说明 |
-| 文档 | 本地链接有效，示例与公共 API 一致 |
-| 提交内容 | 排除缓存、构建产物、凭据、模型二进制与实验数据 |
-| 许可证 | 保留 GPL-3.0-only 及适用的第三方来源、版权与修改声明 |
+| Version | pyproject, package version, changelog and release tag agree |
+| Wheel | Package, CLI and notices included; independently installable |
+| Source archive | Source, tests, bilingual documents, configuration and contribution guide included |
+| Documents | Local links and language counterparts exist; examples match APIs |
+| Commit scope | No caches, generated builds, credentials, model binaries or research records |
+| Licensing | Preserve GPL-3.0-only and applicable copyright, provenance and modification notices |
 
-开发环境与测试要求见[贡献说明](../CONTRIBUTING.md)。
+See [Contributing](../CONTRIBUTING.md) for development and test requirements.

@@ -71,7 +71,7 @@ def test_sv_preserves_float_mass_aliases_and_classical_bit_order():
 
 
 @pytest.mark.parametrize('options', [
-    {}, {'symmetries': ['XX']}, {'symmetries': ['Z']},
+    {}, {'symmetries': ['XX', 'ZI']}, {'symmetries': ['Z']},
     {'symmetries': 'ZZ'}, {'symmetries': ['ZZ'], 'sectors': []},
     {'symmetries': ['ZZ'], 'sectors': [True]},
     {'symmetries': ['II'], 'sectors': [-1]},

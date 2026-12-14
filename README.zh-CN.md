@@ -1,6 +1,3 @@
-新增：[统一接口与执行阶段](docs/WORKFLOW.md)，全部 13 类共用 `workflow.prepare`
-与 counts 结果契约，明确 PT/DD、实验设计及后处理顺序，保留原生 API。
-
 <div align="center">
 
 <a href="fig/diting.png">
@@ -24,7 +21,7 @@
   <a href="#quick-start">快速开始</a> ·
   <a href="#api-reference">技术 API</a> ·
   <a href="#repository-layout">目录结构</a> ·
-  <a href="docs/README.md">文档导航</a>
+  <a href="docs/README.zh-CN.md">文档导航</a>
 </p>
 
 </div>
@@ -39,17 +36,12 @@
 |:---|:---|:---|
 | 直接处理 `QuantumCircuit`，支持 QASM 交换。 | 用户选择模拟器或真机，掌握编译、校准与任务提交。 | ZNE、PEC、REM、CDR、ML，以及可组合的 PT / DD 电路级抑制。 |
 
-新增离线接口：**SV 对称性后选择、两副本 VD、给定 Pauli-Lindblad 模型的 PEA＋ZNE**。
-使用示例见[使用手册第五节](使用手册.md#techniques)，来源见[第三方声明](THIRD_PARTY_NOTICES.md)。
-PEA 需要调用方提供噪声模型；VD 当前返回各比特 Z 期望，不返回理想分布。
+技术包括 SV、VD、PEA、QSE 和 TEM。测量线路、模型与使用条件见
+[使用手册](使用手册.md#techniques)及[统一工作流](docs/WORKFLOW.zh-CN.md)。
+SV 支持对易 Pauli 对称性的辅助比特测量；VD 支持两副本局部 Z 与任意 Pauli 期望值；
+PEA、TEM 使用调用方提供的噪声模型，QSE 使用指定 Hamiltonian 与 Pauli 扩展基。
 
-新增 [QSE 离线模块](使用手册.md#qse)：构造 Pauli 测量线路、合并复数矩阵元、截断白化求解，
-并返回有效秩和条件数等诊断。QSE 的效果取决于 Hamiltonian 与扩展基是否匹配目标。
-另见 [代码来源与许可声明](THIRD_PARTY_NOTICES.md)。
-现已补充自主实现的 [TEM 离线模块](使用手册.md#tem)：给定门后噪声模型，构建／压缩 MPO
-缓解映射，并合并信息完备 Pauli 测量数据。该首版为实验性 API，含显式资源与逆增益限制。
-
-当前版本 **0.6.0**。各技术统一采用[结果、指标、噪声参数与实验口径](docs/CONVENTIONS.md)。
+当前版本 **0.6.0**。各技术统一采用[结果、指标、噪声参数与实验口径](docs/CONVENTIONS.zh-CN.md)。
 
 工具包名称为 **DiTing-Q**，Python 包名为 **`diting_q`**。
 在本独立仓库根目录安装可编辑包：
@@ -60,10 +52,8 @@ python -m pip install -e .
 python -m pip install -e ".[ml,simulation]"
 ```
 
-原 `myQEM` 导入统一改为 `diting_q`，模块调用改为 `python -m diting_q.ml`
-或 `python -m diting_q.experiment`。安装后也可使用 `diting-q-ml` 和
-`diting-q-experiment` 命令。已有模型和训练数据无需重新采集；加载器兼容旧格式，
-不会改写原始文件。
+命令行入口为 `diting-q-ml` 和 `diting-q-experiment`，也可使用
+`python -m diting_q.ml`、`python -m diting_q.experiment`。
 
 ```python
 from diting_q.metrics import hellinger_fidelity
@@ -73,11 +63,6 @@ mitigated = mitigate_probabilities(noisy_counts, inverse_confusion_matrix, num_q
 fidelity = hellinger_fidelity(ideal_distribution, mitigated, num_bits=2)
 ```
 
-0.6.0 修正 REM 浮点计数截断、完整校准标签顺序、病态矩阵回退输出，以及 CDR
-借用目标理想值的问题。Clifford 目标的 CDR 现在需要独立 `training_circuits`；
-不能提供时明确报错。ZNE 的随机源统一为 Generator，历史种子产生的折叠序列
-可能改变；重现实验应使用当时保存的线路、快照和版本，勿覆盖历史原始数据。
-
 > 设计/算法逻辑参考并翻译自 [Mitiq](https://github.com/unitaryfoundation/mitiq)
 > (GPL-3.0, Unitary Foundation)。本包不 import mitiq、不依赖 cirq,所有电路
 > 操作都以 `qiskit.QuantumCircuit` 原生实现。各模块头部保留 Mitiq 出处标注。
@@ -86,25 +71,31 @@ fidelity = hellinger_fidelity(ideal_distribution, mitigated, num_bits=2)
 
 ## 快速开始
 
-源码采用 `src/diting_q/` 布局；先在仓库根目录执行上述可编辑安装，
-再使用 `import diting_q`，后续修改源码无需重新安装。推荐使用离线三步流：
-工具包生成线路，用户在任意平台执行，再把普通数值结果交回工具包。
+源码采用 `src/diting_q/` 布局；在仓库根目录安装后使用 `import diting_q`。
+所有技术采用同一 counts 工作流。以下例子通过本地精确概率检查接口：
 
 ```python
-from diting_q.zne import construct_circuits, combine_results
 from qiskit import QuantumCircuit
+from qiskit.quantum_info import Statevector
+from diting_q.workflow import prepare
 
 circuit = QuantumCircuit(2)
 circuit.h(0)
 circuit.cx(0, 1)
+plan = prepare(circuit, "ZNE", observable="XX", shots=1024,
+               options={"scale_factors": [1., 3.], "random_state": 7})
 
-scale_factors = [1.0, 2.0, 3.0]
-circuits = construct_circuits(circuit, scale_factors)
+def counts_executor(job):
+    return Statevector(job.remove_final_measurements(inplace=False)).probabilities_dict()
 
-# 用户自行转译、提交任意模拟器/真机，并取得与 circuits 同序的期望值。
-results = [0.90, 0.81, 0.73]
-mitigated = combine_results(scale_factors, results)
+result = plan.run(counts_executor)
+print(result.value, result.output_kind, result.resources)
+circuits = plan.circuits
 ```
+
+真机使用时按 job.shots 执行每条 plan.jobs 线路，将完整 counts 按 job.id 交给
+plan.combine_results。保留辅助位和测量映射；材料、测量基和组合顺序见
+[工作流](docs/WORKFLOW.zh-CN.md)、[中文手册](使用手册.md)及[English guide](USER_GUIDE.md)。
 
 OpenQASM 作为跨平台交换格式：
 
@@ -282,7 +273,7 @@ QuantumCircuit/QASM → construct_circuits → 用户平台执行 → combine_re
 
 平台登录、物理布局、编译、QCIS/QLisp 转换、作业提交和查询都属于调用方。
 `diting_q` 核心代码不依赖任何厂商 SDK。新增技术应遵守
-[`docs/ADDING_A_TECHNIQUE.md`](docs/ADDING_A_TECHNIQUE.md)。
+[`docs/ADDING_A_TECHNIQUE.zh-CN.md`](docs/ADDING_A_TECHNIQUE.zh-CN.md)。
 
 `execute_with_*` 是便于本地模拟和简单后端使用的薄封装，其 executor 约定如下：
 
@@ -301,24 +292,23 @@ QuantumCircuit/QASM → construct_circuits → 用户平台执行 → combine_re
 (ZNE/PEC/CDR)可以叠加。`dd` 与 `pt` 是"先在电路层面做文章"的抑制类工具:
 `diting_q.dd.dynamical_decoupling(circuit, ...)` 返回改后电路直接喂回原 executor;
 PT 可用 `construct_circuits` / `combine_results` 分步运行，也可用
-`execute_with_pt(circuit, executor)` 一次完成。两者都只提供电路/executor 变换,天然可垫在
-ZNE/PEC/CDR/REM 之下自由组合(见 compare demo 的 PT+REM / DD+REM 行)。
+`execute_with_pt(circuit, executor)` 一次完成。两者提供线路或 executor 变换，可按明确的
+测量和模型契约与 ZNE/PEC/CDR/REM 组合(见 compare demo 的 PT+REM / DD+REM 行)。
 
 <a id="api-reference"></a>
 
 ## 各技术 API 一览
 
-### 新增 SV／VD／PEA
+### SV／VD／PEA
 
 | 模块 | 离线接口与输出 |
 |---|---|
-| `diting_q.sv` | `construct_circuits(circuit)` 返回一条全量 Z 测量线路；`combine_results([counts], symmetries=['ZZ'], sectors=[-1])` 或 `hamming_weight=1` 返回后选择概率；`return_details=True` 包含接受率 |
-| `diting_q.vd` | `construct_circuits(circuit)` 返回一条 2n 比特联合测量线路；`combine_results([joint_counts], num_qubits=n)` 返回 `{'Z0': ..., ...}`；小／非正分母报错 |
+| `diting_q.sv` | `construct_circuits(circuit)` 返回一条全量 Z 测量线路；`combine_results([counts], symmetries=['ZZ'], sectors=[-1])` 或 `hamming_weight=1` 返回后选择概率；`return_details=True` 包含接受率；传入 Pauli symmetries 和 observable 时生成 n+k 位辅助测量，可返回标量期望 |
+| `diting_q.vd` | `construct_circuits(circuit)` 返回一条 2n 比特联合测量线路；`combine_results([joint_counts], num_qubits=n)` 返回 `{'Z0': ..., ...}`；小／非正分母报错；指定 observable 则生成两条 2n+1 位 Hadamard test，合并为任意 Pauli 标量期望 |
 | `diting_q.pea` | `PauliLindbladNoise(paulis, rates)` 定义给定模型；`construct_circuits(circuit, {原始指令索引: model}, ...)` 按 scale-major 生成变体；`combine_results(scales, scalar_results, num_samples=...)` 返回外推期望 |
 
 各模块均提供同名 `execute_with_sv`／`execute_with_vd`／`execute_with_pea` 薄封装。
 SV／VD executor 返回 counts／概率，PEA executor 返回同一目标的标量期望。
-新增方法未自动加入旧实验预设；`ALL-7` 保持历史七项含义。
 使用示例见 [技术章节](使用手册.md#techniques)。
 
 ```bash
@@ -619,7 +609,7 @@ mitigated = combine_results(
 `prepare` 再执行同一线路；算法层保持平台无关。天衍接收调用方已登录的平台对象、
 QASM→QCIS 转换器、读出解码器和真实噪声快照。
 
-训练与推理示例见[手册 ML 章节](使用手册.md#ml)，特征模式见[数据约定](docs/CONVENTIONS.md)。本地完整训练／保存／加载／独立测试示例：
+训练与推理示例见[手册 ML 章节](使用手册.md#ml)，特征模式见[数据约定](docs/CONVENTIONS.zh-CN.md)。本地完整训练／保存／加载／独立测试示例：
 
 ```bash
 python -m diting_q.examples.ml_workflow_demo --output-dir outputs/my-ml-run
@@ -709,7 +699,7 @@ CTMP 用单/双比特跃迁速率描述平稳的经典相关读出误差，不�
 显式调用 `diting_q.interfaces.rem.calibrate_with_backend` 或 `calibrate_with_executor`。
 类式接口与校准示例见[手册 REM 章节](使用手册.md#rem)。
 全部缓解内核均在本仓库实现，M3／Tensored 无需额外安装缓解包，DD 脉冲填充也使用本地算法。
-基础依赖为 Qiskit、NumPy 和 SciPy；结果格式与噪声参数见[数据约定](docs/CONVENTIONS.md)。
+基础依赖为 Qiskit、NumPy 和 SciPy；结果格式与噪声参数见[数据约定](docs/CONVENTIONS.zh-CN.md)。
 
 ## 许可与来源
 

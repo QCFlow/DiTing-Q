@@ -1,5 +1,7 @@
 # Contributing
 
+English | [简体中文](CONTRIBUTING.zh-CN.md)
+
 Use GitHub issues for reproducible bug reports and scoped feature discussions.
 Include the Python, Qiskit and DiTing-Q versions, a minimal circuit, the
 expected result and the actual error. Use synthetic data in public reports.
@@ -24,7 +26,8 @@ submit cloud jobs or collect a research dataset.
 One optional parity test compares the ML encoder with an external,
 user-supplied reference implementation. It is skipped by default. To opt in,
 set `DITING_Q_REFERENCE_ROOT` to the reference directory containing
-`module/machine_learning.py`. No external reference source is distributed here.
+`module/machine_learning.py`. Optional Mitiq/Qermit checks use `DITING_Q_MITIQ_REFERENCE_ROOT` and
+`DITING_Q_QERMIT_REFERENCE_ROOT`. No external reference source is distributed here.
 
 ## Change conventions
 
@@ -36,7 +39,7 @@ set `DITING_Q_REFERENCE_ROOT` to the reference directory containing
 - Add regression coverage when fixing a substantive bug; reuse small fixtures.
 - Keep test outputs in temporary directories and examples in `outputs/`.
 - Do not change historical experimental records to make a new test pass.
-- Update documentation and the changelog for public behavior changes.
+- Update both language versions of documentation and the changelog for public behavior changes.
 
 New techniques should follow [ADDING_A_TECHNIQUE.md](docs/ADDING_A_TECHNIQUE.md).
 Contributions are made under this repository's GPL-3.0-only license; do not

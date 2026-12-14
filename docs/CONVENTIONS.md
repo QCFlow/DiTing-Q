@@ -1,162 +1,166 @@
-# 数据与接口约定
+# Data and interface conventions
 
-跨技术共同入口见 [统一接口与执行阶段](WORKFLOW.md)。展示标签的顺序不作为执行
-顺序；PT/DD 前处理、实验设计、采样和后处理分别记录。前处理不要求效果边界认证，
-也不自动保持后处理噪声模型/校准的有效性。
+English | [简体中文](CONVENTIONS.zh-CN.md)
 
-## 技术名称与接口职责
+Use the [workflow contract](WORKFLOW.md) across techniques. Display-label order
+is separate from execution order. Record preprocessing, experiment design,
+acquisition and estimation separately. Preprocessing needs no accuracy gate
+and does not automatically preserve a downstream model's validity.
 
-| 名称 | 含义 | 离线接口结果 | 主要条件 |
+## Names and responsibilities
+
+| Label | Meaning | Native offline result | Main conditions |
 |---|---|---|---|
-| raw | 同一执行配置下的未缓解基线 | counts / 概率 / 期望值，须标明 | 不能换成另一编译或另一时段的基线 |
-| REM | 读出误差缓解 | 概率；旧 `mitigate_measurements` 返回浮点计数 | 有匹配读出顺序、布局和时段的校准 |
-| ZNE | 零噪声外推 | 未裁剪的期望值估计 | 至少两个不同、有限且不小于1的缩放因子 |
-| PT | Pauli twirling，电路级抑制 | 变体列表；`combine_results` 平均期望值 | 原生 CX/CZ；变换不能被后续优化消掉 |
-| DD | 动态解耦，电路级抑制 | 修改后的线路 | 真实门时长、调度、空闲窗口和可执行脉冲 |
-| PEC | 基于已标定可执行噪声信道的概率误差消除 | 有符号、未裁剪的期望估计 | 表示覆盖实际信道；抽样预算足够 |
-| PEC-model | 使用去极化近似的 PEC 对照 | 同样的合并公式，但有模型偏差 | 明确近似参数来源，不能写成严格 PEC 验证 |
-| CDR | Clifford 数据回归；多个噪声标度称 vnCDR | 未裁剪的期望估计 | 独立训练线路、理想训练标签、足够且满秩的设计 |
-| ML | `diting_q.ml` 的逐输出状态概率回归 | 非负、和为1的概率 | 实际执行线路、匹配特征模式、独立训练/验证/测试 |
-| SV | 对角 I/Z 扇区／固定 Hamming weight 后选择 | 保留全位宽的条件概率分布 | 理想态已知处于指定扇区；记录接受率，零接受报错 |
-| VD | 两副本虚拟蒸馏 | `Z0`、`Z1` 等局域期望组成的字典，不是概率 | 独立同分布副本、准确联合测量；有限采样比值偏差与小分母风险 |
-| PEA | 给定非负 Pauli-Lindblad 模型的放大程序＋ZNE | 外推后的未裁剪标量期望 | 学到／给定模型与真实门后噪声匹配，插入门误差可忽略或另计 |
-| QSE | 单态 Pauli 子空间最低能量滤波 | 未裁剪标量期望，可附复数矩阵／系数及秩、条件数、能隙 | 先验 Hamiltonian 与目标一致；扩展空间有用；重叠矩阵有稳定正支撑 |
-| TEM | 给定噪声模型的 MPO 逆映射与 IC 测量后处理 | 未裁剪标量期望；可附同数据 raw、逐设置结果和压缩诊断 | 噪声模型、门后位置与位序匹配；合法 IC 采样设计；MPO 精度和测量预算足够 |
+| raw | Unmitigated baseline | Declare counts, probabilities or expectation | Same execution configuration and comparable acquisition period |
+| REM | Readout error mitigation | Probabilities or unprojected linear expectation; `mitigate_measurements` preserves mass | Calibration matches bit order, layout and period |
+| ZNE | Zero-noise extrapolation | Unclipped expectation | At least two distinct finite scales ≥1 |
+| PT | Pauli twirling | Circuit variants and mean expectation | Native CX/CZ; retain random frames through compilation |
+| DD | Dynamical decoupling | Scheduled circuit | Actual durations, idle windows and executable pulses |
+| PEC | Calibrated-channel cancellation | Signed, unclipped expectation | Executable representations cover actual channels; adequate budget |
+| PEC-model | Depolarizing approximation to PEC | Signed expectation with model bias | State parameter source and approximation |
+| CDR | Clifford data regression; vnCDR at multiple scales | Unclipped expectation | Independent training labels and sufficiently varied full-rank design |
+| ML | Per-output-state regression in `diting_q.ml` | Nonnegative unit-mass probabilities | Actual circuit, matching feature schema, independent train/validation/test groups |
+| SV | Diagonal postselection or commuting-Pauli syndrome verification | Conditional data probabilities or Pauli expectation | Known ideal sector; report acceptance; zero acceptance is an error |
+| VD | Two-copy virtual distillation | Local Z dictionary or specified Pauli expectation | Independent identical copies; accurate joint measurements; ratio bias and small-purity risk |
+| PEA | Given nonnegative Pauli-Lindblad amplification plus ZNE | Extrapolated expectation | Model matches actual gate noise; account for inserted-gate error |
+| QSE | Single-state Pauli subspace energy filtering | Expectation, optional matrices, coefficients, rank/condition/gap | Appropriate Hamiltonian and subspace; stable positive metric support |
+| TEM | Given-model MPO inverse with IC readout | Expectation, optional raw estimate and compression diagnostics | Matched model, instruction indices, IC design, MPO precision and measurement budget |
 
-`CORE` 不是技术名。新结果用完整名称 `REM+ZNE+PT+DD`；`ALL-7` 及
-`ALL-minus-*` 也展开实际技术。`diting_q.techniques.technique_label` 可读取这些旧别名，
-保留 `PEC-model`，生成统一名称。标签中技术的排列顺序仅为展示顺序，**不表示
-算法可交换，也不表示执行顺序**；每个实验必须另记变换/后处理的实际顺序。
+`CORE`, `ALL-7` and `ALL-minus-*` are historical experiment aliases.
+`techniques.technique_label` expands their actual members and retains PEC-model.
+Display ordering does not imply commutation or execution order. Preset members
+must be specified in the experiment manifest. PEA already performs extrapolation.
+SV and VD are not general ideal-state samplers. QSE's denominator is not an
+acceptance rate; rank/PSD tolerances are numerical choices, not statistical
+certification. TEM settings have equal weight, even when their shots differ;
+compression and inverse-gain limits are not final accuracy certificates.
 
-`SV`、`VD`、`PEA`、`QSE`、`TEM` 是新增公共 API 标签，未自动加入历史 `ALL-7` 或 phase-1/phase-2
-执行预设。PEA 的高层接口已经执行外推；不能仅因标签还包含 ZNE 就重复外推。
-SV 返回条件概率、VD 返回期望字典，均不自动建立高效强误差缓解的理想采样保证。
-QSE 估计期望，其能量优化不自动保证任意线路输出恢复；截断和 PSD 容差均不属于统计认证。
-其归一化分母不是接受率，诊断详见 [使用手册 QSE 示例](../使用手册.md#qse)。
-TEM 的 basis 设置等权平均，不因某个设置 shots 较多而改变其 IC 抽样权重；压缩丢弃范数
-与局部逆增益上限不是最终精度／噪声阈值认证，详见 [使用手册 TEM 示例](../使用手册.md#tem)。
+CDR and ML are supervised methods; ML names this package's distribution regressor,
+not all learning-based mitigation. Neither may train on a test target's ideal
+answer. CDR rejects a target-identical training circuit and requires independent
+training data even for Clifford targets. Audit ideal-equivalent leakage separately.
 
-CDR 与 ML 都使用监督数据；这里的 `ML` 专指 `diting_q.ml`，不是对所有学习方法的统称。
-CDR 与 ML 不能使用测试目标的理想结果作为自己的训练标签。Clifford 目标没有
-独立训练数据时，CDR 明确报错，不再返回目标理想值作为“缓解结果”。
+## Counts, bit order and matrices
 
-## 结果、位序与矩阵
+All kernels live in this repository. M3 uses local-response subspace solves,
+Tensored uses tensor-axis inverses and probability projection, and DD uses
+local pulse placement. Public normalization is in `diting_q.distributions`.
 
-缓解算法均在本仓库实现。M3 使用局部响应与子空间求解，Tensored 使用逐轴逆与概率投影，DD 使用本地脉冲填充；使用示例见[使用手册第五节](../使用手册.md#techniques)。
+- Keys display `c[n-1]...c[0]`; the rightmost bit is classical bit 0 and vector
+  indices are `int(key, 2)`. Quantum interpretation depends on measurement mapping.
+  With q0→c1, q1→c0, `"10"` means q0=1, q1=0.
+- Accept binary strings, integer keys, hex and `0b` forms; remove register spaces
+  and underscores, zero-pad to explicit width, and sum aliases. Integer/hex-only
+  keys need explicit width. Reject over-width keys; never truncate low bits.
+- Counts are finite nonnegative real mass, not necessarily integers. Preserve
+  fractional counts. Reject empty, zero-total, negative, NaN or infinite data.
+  Probability mass does not reveal acquisition shots.
+- Probabilities are nonnegative and sum to 1; absent states have zero mass.
+  `normalize_distribution` validates and normalizes without clipping, bit reversal
+  or resampling.
+- Quasi-probabilities and ZNE/PEC/CDR estimates may be negative or outside the
+  physical interval. They are not probabilities. Declare any constraint before
+  using `rem.closest_positive_distribution` for L2 simplex projection. Projection
+  changes the estimator and generally introduces bias.
+- Reject nonfinite expectations, but do not silently clip finite estimates.
+  A single expectation cannot determine full-circuit Hellinger fidelity.
+- Prefer `rem.mitigate_probabilities`. The historical class field
+  `MitigationResult.mitigated_counts` denotes probabilities; its explicit alias is
+  `mitigated_probabilities`. A skipped ill-conditioned correction still returns
+  normalized probabilities and keeps original `raw_counts` separately.
+- Assignment matrices use `A[i,j]=P(observed i | prepared j)`, normalized columns,
+  with `p_observed=A@p_true`. Full calibration columns follow integer preparation
+  labels; labels may be reordered but must be complete and unique.
+- `generate_tensored_inverse_confusion_matrix` takes subsystems from highest to
+  lowest classical index: `[A_c1,A_c0]` means `kron(A_c1,A_c0)`. Aer ReadoutError
+  uses prepared rows and observed columns, so transpose assignment matrices there.
+- Historical `rem.calibration.prep_states` and `balanced_calibration_states`
+  use qubit-index pattern order (character i is qi), not counts-key order.
+  Full-matrix/M3 preparation labels use classical display order. Convert with
+  `state[::-1]` at that boundary; the M3 offline adapter does so explicitly.
+- `rem.expectation_from_counts` aligns I/Z labels with classical positions.
+  Reorder quantum observables explicitly when readout mapping is not identity.
+- Workflow Pauli labels use q[n-1]...q[0]. X readout uses H; Y uses S† then H.
+  SV ancillas occupy q[n:n+k]; VD copies occupy q[0:n], q[n:2n], and general
+  Pauli VD's ancilla is q[2n]. Supply complete generated readout records.
 
-公共规范化器位于 `diting_q.distributions`，ML、REM、实验存储/处理均使用同一实现。
+## Metrics
 
-- **键**：`c[n-1]...c[0]`，右端是经典位0；向量索引为 `int(key, 2)`。
-  不再单用“大端/小端”指代显示形式。量子比特到经典位由实际测量映射确定。
-  例：`q0→c1, q1→c0` 时，`"10"` 表示 q0=1、q1=0。
-- **格式**：接受二进制字符串、整数键、`0x`/`0b` 字符串；去除寄存器空格或
-  下划线，按显式输出宽度补零，同一状态的别名计数相加。纯整数/hex 键必须给
-  宽度，避免丢失前导零；超宽键报错，绝不截取低位。
-- **counts**：非负、有限实数，总质量可不是整数，保留浮点值，不做 `int()` 截断。
-  空结果或总质量0、负值、NaN、Inf 均报错。归一化输入已经是概率时，不推测其 shots。
-- **probabilities**：每项非负、有限，总和1；缺失态代表0。
-  `normalize_distribution` 只验证、合并、归一化，不裁负数，不反转位序，不重采样。
-- **quasi-probabilities**：ZNE/PEC 等线性估计可能有负值或超范围值，不能当概率评分。
-  必须显式记录概率约束，再调用 `rem.closest_positive_distribution` 做 L2 单纯形投影，
-  或使用该方法已声明的其他约束。投影会改变估计器，一般引入偏差。
-- **expectation**：ZNE/PEC/CDR 的标量估计允许超出物理区间，避免静默裁剪掩盖估计方差；
-  非有限估计拒绝。它不是完整概率分布，不能仅凭单一期望计算整线路海林格保真度。
-- **REM 输出**：推荐 `rem.mitigate_probabilities`；旧 `mitigate_measurements` 保持输入
-  总质量。迁移类的历史字段 `MitigationResult.mitigated_counts` 实际一直表示概率，
-  现在另有清楚的别名 `mitigated_probabilities`；病态校准跳过缓解时也返回归一化概率，
-  原始数据另保留在 `raw_counts`。
-- **混淆矩阵**：`A[i,j]=P(观测i|制备j)`，列归一化，`p_observed=A@p_true`。
-  完整校准按制备标签的整数索引定位列，输入顺序可打乱，但必须完整且不重复。
-  `generate_tensored_inverse_confusion_matrix` 参数按最高经典子系统到最低子系统排列；
-  两比特为 `[A_c1,A_c0]`，整体矩阵 `kron(A_c1,A_c0)`。Aer `ReadoutError` 的输入
-  则是行=制备、列=观测，注入 Aer 时需要转置，不能直接混用。
-- **历史制备模式的兼容接口**：`rem.calibration` 的 `prep_states` 和
-  `balanced_calibration_states` 表示按比特索引排列的模式（第i字符给 qi），
-  不是 counts 键。完整矩阵及 mthree 的制备标签则使用经典显示顺序。旧接口的
-  含义保留，进入原生校准估计器前用 `state[::-1]` 显式转换标准显示顺序；
-  mthree 离线适配器已执行此转换。不得把同一字符串跨角色直接复用。
-- **可观测量**：`rem.expectation_from_counts` 的 I/Z 串与经典输出位置对齐；若测量
-  映射不是恒等映射，先把量子可观测量重排到对应经典位置。
-
-## 评价指标
-
-所有模块共用 `diting_q.metrics`；旧 `diting_q.ml.hellinger_distance` 保留为同一函数的导出。
-输入 counts 或合法概率均先各自归一化，在两个分布的并集上评价。
+Use `diting_q.metrics`; `diting_q.ml.hellinger_distance` exports the same function.
+Normalize each valid input separately and compare on the union of supports.
 
 \[
-F_H(p,q)=\left(\sum_i\sqrt{p_iq_i}\right)^2,\qquad
-H(p,q)=\sqrt{\frac12\sum_i(\sqrt{p_i}-\sqrt{q_i})^2}.
+F_H(p,q)=(\sum_i\sqrt{p_iq_i})^2,\quad
+H(p,q)=\sqrt{\tfrac12\sum_i(\sqrt{p_i}-\sqrt{q_i})^2}.
 \]
 
-`F_H` 越高越好，`H` 越低越好，二者范围均为0到1；`F_H=(1-H^2)^2`。
-海林格保真度不是 `1-H` 或 `1-H^2`，也不能据测量分布保真度声称完整量子态保真度。
-公式与 [Qiskit 的定义](https://quantum.cloud.ibm.com/docs/en/api/qiskit/quantum_info) 一致。
+Both lie in [0,1]; larger F_H and smaller H are better. F_H=(1-H²)²,
+not 1-H or 1-H². Measurement-distribution fidelity is not full quantum-state
+fidelity. Report `gain_pp=100*(F_mitigated-F_raw)` in percentage points:
+0.80→0.90 is +10 points. ML's `hld_noisy/hld_mitigated` remain distances;
+`hellinger_fidelity_noisy/hellinger_fidelity_mitigated/gain_pp` are fidelity fields.
 
-提升统一记录为 `gain_pp=100*(F_mitigated-F_raw)`，单位**百分点**，不是相对提升百分比。
-例：0.80→0.90 为 +10 个百分点。ML 的 `hld_noisy/hld_mitigated` 旧字段继续表示距离；
-新增显式 `hellinger_fidelity_noisy/hellinger_fidelity_mitigated/gain_pp`，避免把旧距离列改名为保真度。
+Compute fidelity separately per repeat, then average; distinguish SD, SE and CI.
+Shot repetitions at fixed model and random variants only quantify conditional
+sampling fluctuation, not training or calibration drift. Summarize per circuit
+before averaging equally across circuits. Never convert a mean distance into
+a mean fidelity. `ml.select_model` maximizes validation mean circuit fidelity by
+default; `selection_metric="hellinger_distance"` selects the old distance objective
+explicitly. Do not use test data for selection or automatically refit old models.
 
-同一线路的重复先逐次计算 F，再求均值；误差棒说明是 SD、SE 还是置信区间。
-固定模型/固定随机变体下的 shots 重复，其 SD 只反映条件采样波动，不覆盖模型训练、
-校准漂移和随机变体选择的不确定性。跨线路先每线路汇总，再等权平均；重复文件
-和不同线路的均值分开报告，禁止先平均距离再转换成平均保真度。
+## Noise parameters and ML schemas
 
-`ml.select_model` 默认按验证集每线路保真度的均值最大化，测试集仍不参与选模。
-需要复现旧距离选模时必须显式传 `selection_metric="hellinger_distance"`，并在报告
-标明；平均距离最小与平均保真度最大不是同一个聚合目标。旧模型不自动重新训练。
+Keep an undefined platform fidelity as its reported quantity; do not silently
+interpret `1-fidelity` as a physical error probability. Qiskit Target gate error
+is a reported average infidelity feature, not a PEC parameter. Save source,
+units, physical gate direction and snapshot time.
 
-## 噪声参数
+For global depolarization only, d=2**n:
 
-不明定义的平台“保真度”保留为原始指标，不自动用 `1-fidelity` 冒充物理门错误概率。
-Qiskit target 的 gate error 用作其报告的平均门失真率特征，不能直接当 PEC 参数。
-百分数与概率由适配器显式转换，并保存来源、单位、物理门方向及快照时间。
-
-令 `d=2**n`，只在全局去极化假设下：
-
-| 参数 | 精确定义 | 换算 |
+| Parameter | Definition | Conversion |
 |---|---|---|
-| `lambda` | Aer：`D(rho)=(1-lambda)*rho+lambda*I/d` | `p=(d²-1)/d²*lambda` |
-| `p` / PEC `noise_level` | 非恒等 Pauli 项的总概率 | `lambda=d²/(d²-1)*p` |
-| `r` | 平均门失真率 `1-F_avg` | `p=r*(d+1)/d` |
+| lambda | Aer D(rho)=(1-lambda)rho+lambda I/d | p=(d²-1)lambda/d² |
+| p / PEC noise_level | Total nonidentity Pauli probability | lambda=d²p/(d²-1) |
+| r | Average gate infidelity 1-F_avg | p=r(d+1)/d |
 
-使用 `pec.depolarizing_probability_from_aer`、`pec.depolarizing_probability_from_infidelity`、
-`pec.aer_parameter_from_depolarizing_probability` 换算；它们不是噪声信道标定工具。
-局域2比特噪声中的 `noise_level` 是每个比特的 p，不能把整体2比特 r 直接当它。
-去极化表示仅在远离奇点的一侧使用：1比特/局域 p<3/4、全局2比特 p<15/16。
-[Aer 的通道定义](https://qiskit.github.io/qiskit-aer/stubs/qiskit_aer.noise.depolarizing_error.html)。
+Use `pec.depolarizing_probability_from_aer`,
+`pec.depolarizing_probability_from_infidelity` and
+`pec.aer_parameter_from_depolarizing_probability`; these do not calibrate noise.
+In a local two-qubit model, noise_level is the per-qubit p. Stay on the
+nonsingular branch: p<3/4 for single/local depolarization, p<15/16 for global
+two-qubit depolarization. See [Aer channel definition](https://qiskit.github.io/qiskit-aer/stubs/qiskit_aer.noise.depolarizing_error.html).
 
-原18/22维 ML 模式的缺失错误量仍按旧兼容规则贡献0，不能把它解释为“已确认无噪声”。
-新实验须运行 `calibration_coverage`，保存缺失校准和遗漏错误通道；CZ-aware 模式
-对实际使用但缺失校准的 CZ 继续报错。模型的特征模式/列顺序/约束不能无声明更换。
+Legacy 18/22-dimensional missing-error features contribute zero by their schema;
+this does not confirm absence of noise. Run `calibration_coverage` and retain
+missing/omitted channels. CZ-aware mode rejects missing calibration for used CZs.
+Do not silently change feature columns, order or constraints. Python and CLI
+default to `qemos18`; select `mitigation2666` or `qemos_cz_v1` explicitly.
+Loaded models use their saved feature schema.
 
-Python API 与 CLI 的默认特征统一为 `qemos18`；需要2666的22维特征或CZ-aware
-特征时显式选择 `mitigation2666` / `qemos_cz_v1`。模型载入后按自身记录的模式推理，
-不因新默认值改变旧模型的输入列。
+MQ02's `logicalqubit_native_v1` records physical-layout XEB/CZ fidelity, readout,
+T1/T2 and CZ counts. These are platform covariates, not converted physical error
+probabilities. Missing used-qubit/edge data is an error. Persist names/order;
+this is not an old QEMOS model. Preserve snapshot T1/T2 units and align units
+explicitly across platforms. `cz_present=0` distinguishes no CZ from missing data.
 
-LogicalQubit MQ02 使用独立可选模式 `logicalqubit_native_v1`：按显式物理布局查找
-原始 XEB/CZ 保真度、读出指标及 T1/T2，并加入 CZ 次数。它们是平台报告的协变量，
-不转换成物理门错误概率；实际使用的比特或 CZ 边缺少指标时拒绝编码。特征名称和
-顺序由模型保存，不能套用旧 qemos 模型。T1/T2 保留快照的原始单位，跨平台或
-跨单位数据必须在适配器中先明确对齐；没有 CZ 时以 `cz_present=0` 区分缺少门与缺少校准。
+## Costs, randomness and reproducibility
 
-## 开销、随机性与复现
+Count actual target, calibration, training and confirmation shots separately.
+Fixed total target shots differs from fixed shots per variant and neither by
+itself equalizes all costs. State amortization denominators. Deduplicate actual
+jobs globally rather than repeatedly adding a shared calibration per result.
 
-shots 按真实执行线路累计，区分目标、校准、训练及验证。固定目标总 shots 与固定每条
-变体 shots 是不同预算，必须声明；前者不代表总成本相同。一条校准/训练可由多个结果
-共享，摊销必须注明分母为多少条不同目标线路、多少次重复；全局成本按实际 job 去重，
-不将每个结果“消耗过的共享校准”重复相加。概率字典本身不能恢复实际 shots。
+PEC's automatic count `ceil((gamma/precision)**2)` is a bounded-scalar sampling
+scale, not a distribution-fidelity guarantee. Reject an infeasible budget instead
+of truncating it and claiming precision. `pec_error=std(ddof=1)/sqrt(N)` requires
+at least two independent executions; it is None for insufficient samples or
+correlated reused executions with `force_run_all=False`.
 
-PEC 自动样本数为 `ceil((gamma/precision)**2)`；这是针对有界标量的采样尺度，
-不是对全分布或保真度的精度保证。预算规划超过上限就返回不可行，不用截断样本数
-伪装达标。`pec_error` 采用 `std(ddof=1)/sqrt(N)`；少于2次独立执行，或
-`force_run_all=False` 复用相关测量时为 `None`，不输出误导的0或独立样本标准误。
-
-随机算法统一支持 `random_state=None|int|numpy.random.Generator`，使用 `_rng.as_rng`。
-ZNE `seed` 保留为旧参数别名，但不再使用 RandomState；与 `random_state` 不能同时传。
-内置 ZNE 的高层和离线接口共享 scale-major 排序及 RNG，CDR 的内置折叠也使用同一随机流。
-自定义缩放函数的随机性由调用方管理。升级前后相同整数种子不保证生成同样线路；
-必须保存实际线路、种子、包版本、编译设置、layout、快照和原始测量。
-
-训练集、验证集与测试集按整条线路/来源组分开。相同线路的编译变体和同源变体
-归入同一分区；检查结构重复，还要审计理想等价线路或母线路泄漏。当前 CDR 入口
-拒绝与目标结构相同的训练线路，但不同写法的理想等价识别仍由实验划分审计承担。
+Random APIs accept None, int or `numpy.random.Generator` through `_rng.as_rng`.
+ZNE `seed` is a legacy alias, mutually exclusive with random_state. ZNE and CDR
+builtin folds share the same Generator flow and scale-major order. Custom
+scalers own their randomness. Equal seeds across versions need not give identical
+circuits: save circuits, seeds, version, compilation, layout, calibration snapshot
+and raw records. Split training/validation/test by complete circuit and source
+lineage, keeping compiled and derived variants in one partition. Audit structural
+duplicates and ideal-equivalent or common-parent leakage.

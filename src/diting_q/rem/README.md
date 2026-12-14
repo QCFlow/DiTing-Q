@@ -1,11 +1,13 @@
 # diting_q.rem — Readout Error Mitigation (REM)
 
+English | [简体中文](README.zh-CN.md)
+
 Readout error mitigation corrects measurement-device errors: a noisy measurement
 misreports the true state `|b>` as some other bitstring. REM pulls the noisy
 counts back via the inverse confusion matrix, `p_true ≈ A^{-1} p_observed`
 (columns = prepared/true, rows = observed). The executor contract throughout
-this subpackage is `circuit -> counts` (unlike ZNE/PEC/CDR, which use
-`circuit -> float`); see the native and ZNE composition seam below.
+this subpackage is `circuit -> counts`. The shared workflow accepts counts for
+all techniques; native ZNE/PEC/CDR APIs use `circuit -> float`; see the native and ZNE composition seam below.
 
 ## File organization
 
@@ -95,5 +97,5 @@ CTMP follows the upstream public signature:
 audit's optional quasi-distribution diagnostics and size guard are retained.
 
 See the package docstring of [__init__.py](__init__.py), the
-[Chinese API guide](../../../README.zh-CN.md), and the
-[REM examples](../../../使用手册.md#rem).
+[user guide](../../../USER_GUIDE.md), and the
+[REM examples](../../../USER_GUIDE.md#rem).

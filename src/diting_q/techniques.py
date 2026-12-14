@@ -27,10 +27,10 @@ def technique_contract(name):
         'roles': (('circuit_preprocessing', 'ensemble_average') if name == 'PT'
                   else ('circuit_preprocessing', 'final_scheduling') if name == 'DD'
                   else ('experiment_design', 'postprocessing') if name in
-                  {'ZNE', 'PEC', 'PEC-model', 'CDR', 'VD', 'PEA', 'QSE', 'TEM'}
+                  {'ZNE', 'PEC', 'PEC-model', 'CDR', 'SV', 'VD', 'PEA', 'QSE', 'TEM'}
                   else ('postprocessing',)),
         'accuracy_boundary_required_for_application': False if pre else None,
-        'dedicated_measurements': name in {'VD', 'QSE', 'TEM'},
+        'dedicated_measurements': name in {'SV', 'VD', 'QSE', 'TEM'},
         'circuit_dependent_artifacts': name in {'PEC', 'PEC-model', 'CDR', 'ML', 'PEA', 'TEM'},
         'changes_noise_context': pre,
         'application_does_not_certify_accuracy': True,

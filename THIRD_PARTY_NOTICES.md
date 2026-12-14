@@ -1,5 +1,7 @@
 # Source provenance and third-party notices
 
+English | [简体中文](THIRD_PARTY_NOTICES.zh-CN.md)
+
 DiTing-Q is distributed under **GPL-3.0-only**. The package works on Qiskit
 circuits and does not import Mitiq or Cirq. That dependency choice does not
 remove the licensing requirements of translated or adapted implementation code.
@@ -27,19 +29,21 @@ the source implementation; the original import namespace is not a runtime
 dependency. The historical development snapshot did not record a reliable
 upstream commit hash, so this repository does not invent one.
 
-The **new VD and PEA work only** was reviewed against Mitiq commit
+The VD diagonalizer and PEA workflow were reviewed against Mitiq commit
 `325e00f99ba43864e767ecd4e22c52917b78f59f`, acquired 2026-11-20.
 The VD adaptation retains Unitary Foundation copyright and is modified to use
 native CX/CH gates, classical-bit-indexed aggregation, input validation and
-normalization diagnostics. PEA does not copy Mitiq's general coefficient
+normalization diagnostics. The general-Pauli VD Hadamard-test path is independently
+implemented from the controlled-permutation identity in [Huggins et al.](https://arxiv.org/abs/2011.07064).
+PEA does not copy Mitiq's general coefficient
 rescaling helpers: it implements a nonnegative Pauli-Lindblad semigroup with
 caller-supplied integrated rates. No Mitiq or Cirq package is imported.
 This hash does not retroactively pin the older adaptations listed above.
 
 ## Independent symmetry verification
 
-`src/diting_q/sv` implements computational-basis I/Z-sector and fixed-weight
-postselection following [Bonet-Monroig et al., PRA 98, 062339 (2018)](https://arxiv.org/abs/1807.10050).
+`src/diting_q/sv` independently implements diagonal postselection and commuting-Pauli
+ancilla syndrome verification following [Bonet-Monroig et al., PRA 98, 062339 (2018)](https://arxiv.org/abs/1807.10050).
 Qermit's Apache-2.0 `qermit/postselection/postselect_manager.py`, commit
 `d8624051e713608ba01f30095ce72a2843876b22`, was reviewed and its isolated
 zero-bit selection predicate was used for optional behavioral comparison.

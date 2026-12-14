@@ -1,8 +1,9 @@
 include LICENSE NOTICE THIRD_PARTY_NOTICES.md
 include README.md README.zh-CN.md CONTRIBUTING.md CHANGELOG.md CITATION.cff
 include 使用手册.md
+include USER_GUIDE.md CONTRIBUTING.zh-CN.md CHANGELOG.zh-CN.md THIRD_PARTY_NOTICES.zh-CN.md
 include pyproject.toml MANIFEST.in .gitignore .gitattributes .editorconfig
-recursive-include src/diting_q *.py NOTICE
+recursive-include src/diting_q *.py *.md NOTICE
 recursive-include tests *.py
 recursive-include docs *.md
 recursive-include fig *.png

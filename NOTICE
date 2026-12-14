@@ -19,3 +19,13 @@ external source trees are not included in this distribution.
 
 This notice records attribution; it does not replace LICENSE or grant rights
 to separately obtained third-party projects, data, models, or services.
+
+
+中文来源声明
+
+DiTing-Q 版权所有 (C) 2026 DiTing-Q contributors，按 GNU GPL 第 3 版分发，正式条款见 LICENSE。
+部分实现翻译或改写自 Unitary Foundation 的 Mitiq（GNU GPL 第 3 版），保留模块级来源说明。
+本地修改包括 Qiskit 原生线路、离线构造／合并、结果校验及变更记录中的修正。
+其他来源见 THIRD_PARTY_NOTICES.zh-CN.md 与 diting_q/ml/NOTICE；外部 SDK 源码、凭据、
+模型二进制及外部原始源码树不随包分发。本声明记录来源，不替代 LICENSE，也不授予另外获取的
+第三方项目、数据、模型或服务任何权利。

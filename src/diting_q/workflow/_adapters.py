@@ -12,6 +12,7 @@ from qiskit import QuantumCircuit
 
 from diting_q import cdr, dd, ml, pea, pec, pt, qse, rem, sv, tem, vd, zne
 from diting_q._stateprep import state_preparation
+from diting_q._measurement import parity, rotate_basis
 from diting_q.distributions import normalize_distribution
 
 
@@ -30,19 +31,9 @@ def checked_options(function, options, *, excluded=()):
 def measured(circuit, pauli=None):
     prepared = state_preparation(circuit)
     if pauli is not None:
-        for q, axis in enumerate(reversed(pauli)):
-            if axis == 'Y':
-                prepared.sdg(q)
-            if axis in 'XY':
-                prepared.h(q)
+        rotate_basis(prepared, pauli)
     prepared.measure_all()
     return prepared
-
-
-def parity(counts, pauli):
-    probabilities = normalize_distribution(counts, num_bits=len(pauli))
-    return math.fsum(v * (-1)**sum(b == '1' and p != 'I' for b, p in zip(k, pauli))
-                     for k, v in probabilities.items())
 
 
 def average(values, kind):
@@ -89,12 +80,7 @@ def native_plan(circuit, method, options, artifacts, observable, output_kind):
 
     if output_kind == 'distribution' and method not in {'raw', 'REM', 'PT', 'DD', 'ML', 'SV'}:
         raise ValueError(f'{method} native estimator does not return a full distribution.')
-    if method == 'SV' and output_kind == 'expectation' and set(observable) - set('IZ'):
-        raise ValueError('SV selection uses Z-basis sectors; use an I/Z observable.')
-    if method == 'VD' and (set(observable) - set('IZ') or observable.count('Z') != 1):
-        raise ValueError('Current VD supports a single local Z observable.')
-
-    if method in {'raw', 'REM', 'ML', 'SV'}:
+    if method in {'raw', 'REM', 'ML'}:
         # ML sees the actual measured circuit later, including DD if requested.
         jobs = [measured(circuit, observable if output_kind == 'expectation' else None)]
         if method == 'raw':
@@ -124,13 +110,19 @@ def native_plan(circuit, method, options, artifacts, observable, output_kind):
             model, profile = need('model'), need('noise_profile')
             reduce = lambda data, final: distribution_or_scalar(ml.combine_results(
                 data, circuit=final[0], model=model, noise_profile=profile, **opts))
-        else:
-            selection = deepcopy(dict(need('selection')))
-            if set(selection) & set(o):
-                raise ValueError('SV selection and options must not duplicate keys.')
-            opts = checked_options(sv.combine_results, {**selection, **o},
-                                   excluded={'results', 'num_qubits', 'return_details'})
-            reduce = lambda data, final: distribution_or_scalar(sv.combine_results(data, num_qubits=n, **opts))
+    elif method == 'SV':
+        selection = deepcopy(dict(need('selection')))
+        if set(selection) & set(o):
+            raise ValueError('SV selection and options must not duplicate keys.')
+        opts = checked_options(sv.construct_circuits, {**selection, **o},
+                               excluded={'circuit', 'observable'})
+        if not opts.get('symmetries') and opts.get('hamming_weight') is None:
+            raise ValueError('SV requires symmetries or hamming_weight before acquisition.')
+        target = observable if output_kind == 'expectation' else None
+        jobs = sv.construct_circuits(circuit, observable=target, **opts)
+        reduce = lambda data, final: sv.combine_results(data, num_qubits=n, observable=target, **opts)
+        meta['measurement'] = ('ancilla_pauli' if jobs[0].num_qubits > n else 'diagonal')
+        meta['selection'] = deepcopy(opts)
     elif method in {'PT', 'DD'}:
         if method == 'PT':
             opts = take(pt.construct_circuits, {'circuit'})
@@ -184,10 +176,16 @@ def native_plan(circuit, method, options, artifacts, observable, output_kind):
             scale_factors=ctor['scale_factors'], **fit)
         meta['reference_circuits_supplied'] = len(reference)
     elif method == 'VD':
-        opts = take(vd.combine_results, {'results', 'num_qubits', 'return_details'})
-        jobs = vd.construct_circuits(circuit)
-        local = next(i for i, p in enumerate(reversed(observable)) if p == 'Z')
-        reduce = lambda data, final: vd.combine_results(data, num_qubits=n, **opts)[f'Z{local}']
+        opts = take(vd.combine_results, {'results', 'num_qubits', 'observable', 'return_details'})
+        if not set(observable) - set('IZ') and observable.count('Z') == 1:
+            jobs = vd.construct_circuits(circuit)
+            local = next(i for i, p in enumerate(reversed(observable)) if p == 'Z')
+            reduce = lambda data, final: vd.combine_results(data, num_qubits=n, **opts)[f'Z{local}']
+            meta['measurement'] = 'two_copy_local_diagonalizer'
+        else:
+            jobs = vd.construct_circuits(circuit, observable=observable)
+            reduce = lambda data, final: vd.combine_results(data, num_qubits=n, observable=observable, **opts)
+            meta['measurement'] = 'two_copy_ancilla_hadamard'
     elif method == 'PEA':
         ctor_keys = set(inspect.signature(pea.construct_circuits).parameters) - {'circuit', 'noise_models'}
         if set(o) - ctor_keys - {'extrapolate'}:

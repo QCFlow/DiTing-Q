@@ -17,6 +17,17 @@ ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = {"LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md", "README.zh-CN.md",
             "CONTRIBUTING.md", "CHANGELOG.md", "CITATION.cff", "pyproject.toml",
             "fig/diting.png", "fig/diting-banner.png"}
+DOCUMENT_PAIRS = [
+    ("README.md", "README.zh-CN.md"),
+    ("USER_GUIDE.md", "使用手册.md"),
+    ("CONTRIBUTING.md", "CONTRIBUTING.zh-CN.md"),
+    ("CHANGELOG.md", "CHANGELOG.zh-CN.md"),
+    ("THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.zh-CN.md"),
+    *[(f"docs/{stem}.md", f"docs/{stem}.zh-CN.md") for stem in
+      ("README", "WORKFLOW", "CONVENTIONS", "ADDING_A_TECHNIQUE", "RELEASE_CHECKLIST")],
+    ("src/diting_q/rem/README.md", "src/diting_q/rem/README.zh-CN.md"),
+]
+REQUIRED.update(name for pair in DOCUMENT_PAIRS for name in pair)
 
 
 class HTMLLinks(HTMLParser):
@@ -49,7 +60,8 @@ def source_version():
 
 def check_links():
     count = 0
-    for path in [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md")]:
+    for path in [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md"),
+                 *(ROOT / "src").rglob("*.md")]:
         source = path.read_text(encoding="utf-8")
         html = HTMLLinks()
         html.feed(source)
@@ -65,6 +77,21 @@ def check_links():
             require(resolved.exists(), f"Broken link: {path.relative_to(ROOT)}: {target}")
             count += 1
     return count
+
+
+def check_documentation():
+    covered = {name for pair in DOCUMENT_PAIRS for name in pair}
+    actual = {p.relative_to(ROOT).as_posix() for p in
+              [*ROOT.glob("*.md"), *(ROOT / "docs").rglob("*.md"), *(ROOT / "src").rglob("*.md")]}
+    require(actual == covered, f"Unpaired documentation: {actual ^ covered}")
+    for pair in DOCUMENT_PAIRS:
+        for name, other in (pair, pair[::-1]):
+            path = ROOT / name
+            text = path.read_text(encoding="utf-8")
+            require((ROOT / other).name in text, f"Missing language navigation: {name}")
+            require("New: [unified offline" not in text and "existing APIs remain compatible" not in text,
+                    f"Homepage update announcement in {name}")
+    return len(DOCUMENT_PAIRS)
 
 
 def check_members(names):
@@ -134,6 +161,7 @@ def main():
     args = parser.parse_args()
     for name in REQUIRED:
         require((ROOT / name).is_file(), f"Missing repository file: {name}")
+    print(f"Bilingual documentation: {check_documentation()} pairs OK")
     print(f"Local Markdown links: {check_links()} OK")
     if args.links_only:
         return

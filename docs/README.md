@@ -1,12 +1,19 @@
-# 文档导航
+# Documentation
 
-使用与示例见[中文使用手册](../使用手册.md)，项目介绍见 [README](../README.md)。
+English | [简体中文](README.zh-CN.md)
 
-| 文档 | 内容 |
-|---|---|
-| [统一接口与执行阶段](WORKFLOW.md) | 全部 13 类共同 counts 计划、PT/DD 前处理、模型刷新、读出与估计顺序 |
-| [数据约定](CONVENTIONS.md) | 结果类型、位序、矩阵、指标与噪声参数 |
-| [新技术接入规范](ADDING_A_TECHNIQUE.md) | 算法接口、目录组织、测试与文档要求 |
-| [发布检查](RELEASE_CHECKLIST.md) | 测试、构建与发行包检查 |
+| Document | English | 中文 |
+|---|---|---|
+| Project overview | [README](../README.md) | [项目介绍](../README.zh-CN.md) |
+| User guide: installation, techniques, examples, metrics and API | [User guide](../USER_GUIDE.md) | [使用手册](../使用手册.md) |
+| Shared plans, measurement adapters and execution stages | [Workflow](WORKFLOW.md) | [统一工作流](WORKFLOW.zh-CN.md) |
+| Counts, order, matrices, metrics and noise parameters | [Conventions](CONVENTIONS.md) | [数据约定](CONVENTIONS.zh-CN.md) |
+| Technique implementation and validation | [Extension guide](ADDING_A_TECHNIQUE.md) | [接入规范](ADDING_A_TECHNIQUE.zh-CN.md) |
+| Tests and package checks | [Release checklist](RELEASE_CHECKLIST.md) | [发布检查](RELEASE_CHECKLIST.zh-CN.md) |
+| Contributions | [Contributing](../CONTRIBUTING.md) | [贡献指南](../CONTRIBUTING.zh-CN.md) |
+| Changes | [Changelog](../CHANGELOG.md) | [变更记录](../CHANGELOG.zh-CN.md) |
+| Provenance and third-party notices | [Source notices](../THIRD_PARTY_NOTICES.md) | [来源声明](../THIRD_PARTY_NOTICES.zh-CN.md) |
+| REM internals | [REM](../src/diting_q/rem/README.md) | [读出缓解](../src/diting_q/rem/README.zh-CN.md) |
 
-贡献方式见 [CONTRIBUTING.md](../CONTRIBUTING.md)，许可与来源见 [LICENSE](../LICENSE)、[NOTICE](../NOTICE) 和 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
+The canonical license text is [GPL-3.0-only](../LICENSE); attribution is retained
+in [NOTICE](../NOTICE) and module headers.

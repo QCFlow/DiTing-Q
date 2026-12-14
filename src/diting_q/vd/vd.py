@@ -5,10 +5,10 @@
 # commit 325e00f99ba43864e767ecd4e22c52917b78f59f. Changes: Qiskit circuits,
 # native CX/CH diagonalizer, counts aggregation, explicit layout/normalization
 # guards and offline diagnostics. No Mitiq or Cirq dependency.
-"""Two-copy VD: estimate Tr(Z_i rho^2)/Tr(rho^2) from one joint readout.
+"""Two-copy VD: local Z diagonalization or arbitrary Pauli Hadamard tests.
 
 Independent identically prepared copies and a sufficiently accurate joint
-diagonalizer are required. This returns local expectations, not probabilities
+diagonalizer are required. This returns expectations, not probabilities
 or ideal samples. Finite-shot ratio bias and residual coherent error remain.
 """
 from __future__ import annotations
@@ -21,6 +21,7 @@ from qiskit import QuantumCircuit
 
 from diting_q._stateprep import state_preparation
 from diting_q._validation import positive_int
+from diting_q._measurement import pauli_label
 from diting_q.distributions import canonical_counts, infer_num_bits
 
 
@@ -34,17 +35,43 @@ def _threshold(value):
     return float(value)
 
 
-def construct_circuits(circuit: QuantumCircuit) -> list[QuantumCircuit]:
+def construct_circuits(circuit: QuantumCircuit, *, observable=None) -> list[QuantumCircuit]:
     """Return one 2n-qubit circuit with two copies and full identity readout.
 
     Copy 0 occupies q[0:n], copy 1 q[n:2n]. For each pair (a=i,b=n+i),
     CX(a,b), CH(b,a), CX(a,b) implement Mitiq's diagonalizing matrix in
     |a b> order. Classical bits have the same indices as quantum bits.
+    With ``observable`` return denominator then numerator Hadamard-test jobs
+    of width 2n+1. Ancilla q[2n] controls SWAP then P on copy 0, estimating
+    Re Tr(S rho⊗rho) and Re Tr((P⊗I) S rho⊗rho), respectively. For identical
+    copies their ratio is Tr(P rho²)/Tr(rho²), for any I/X/Y/Z Pauli string.
     Only bound static unitary preparations (or full identity final readout)
     are accepted. The caller controls compilation, copy noise and all jobs.
     """
     prepared = state_preparation(circuit)
     n = prepared.num_qubits
+    if observable is not None:
+        pauli_label(observable, n)
+        jobs = []
+        for numerator in (False, True):
+            joint = QuantumCircuit(2*n+1, name='vd_numerator' if numerator else 'vd_purity')
+            joint.compose(prepared, qubits=range(n), inplace=True)
+            joint.compose(prepared, qubits=range(n, 2*n), inplace=True)
+            ancilla = 2*n
+            joint.h(ancilla)
+            for q in range(n):
+                joint.cswap(ancilla, q, n+q)
+            if numerator:
+                for q, axis in enumerate(reversed(observable)):
+                    if axis != 'I':
+                        getattr(joint, 'c'+axis.lower())(ancilla, q)
+            joint.h(ancilla)
+            joint.measure_all()
+            joint.metadata = {'diting_q_vd': {'observable': observable,
+                'role': 'numerator' if numerator else 'denominator', 'ancilla': ancilla,
+                'num_copies': 2, 'num_data_qubits': n}}
+            jobs.append(joint)
+        return jobs
     joint = QuantumCircuit(2 * n, name='vd_two_copy')
     joint.compose(prepared, qubits=range(n), inplace=True)
     joint.compose(prepared, qubits=range(n, 2 * n), inplace=True)
@@ -56,12 +83,14 @@ def construct_circuits(circuit: QuantumCircuit) -> list[QuantumCircuit]:
     return [joint]
 
 
-def combine_results(results, *, num_qubits=None, min_denominator=1e-8,
-                    return_details=False) -> dict:
-    """Combine one full 2n-bit counts/probabilities mapping into local Z_i values.
+def combine_results(results, *, num_qubits=None, observable=None, min_denominator=1e-8,
+                    return_details=False):
+    """Combine local-Z readout or denominator/numerator Pauli Hadamard tests.
 
     Return {'Z0': ..., 'Z1': ...} in original logical-qubit order, or details
     including the estimated purity and unnormalized local numerators.
+    With observable, return a scalar from two 2n+1-bit mappings ordered
+    denominator then numerator; details contain expectation/numerator/denominator.
     The threshold is a numerical guard, not a confidence certificate. No
     clipping is performed: finite-shot estimates can exceed [-1,1].
     """
@@ -69,6 +98,29 @@ def combine_results(results, *, num_qubits=None, min_denominator=1e-8,
     if isinstance(results, Mapping):
         raise TypeError('Pass a length-one sequence of result mappings.')
     results = list(results)
+    if observable is not None:
+        n = len(observable) if num_qubits is None else positive_int(num_qubits, 'num_qubits')
+        pauli_label(observable, n)
+        if len(results) != 2:
+            raise ValueError('Pauli VD expects denominator then numerator counts (two mappings).')
+        moments = []
+        masses = []
+        for item in results:
+            counts = canonical_counts(item, num_bits=2*n+1)
+            total = math.fsum(counts.values())
+            masses.append(total)
+            moments.append(math.fsum(v * (1 if k[0] == '0' else -1)
+                                     for k, v in counts.items()) / total)
+        denominator, numerator = moments
+        if denominator <= threshold:
+            raise UnstableNormalizationError(
+                f'Estimated purity {denominator:g} is <= min_denominator {threshold:g}.')
+        value = numerator / denominator
+        if not return_details:
+            return value
+        return {'expectation': value, 'observable': observable, 'numerator': numerator,
+                'denominator': denominator, 'input_mass': masses, 'num_copies': 2,
+                'num_qubits': n, 'min_denominator': threshold}
     if len(results) != 1:
         raise ValueError('Two-copy VD expects exactly one result mapping.')
     if num_qubits is None:
@@ -104,12 +156,13 @@ def combine_results(results, *, num_qubits=None, min_denominator=1e-8,
             'num_qubits': n}
 
 
-def execute_with_vd(circuit, executor, *, min_denominator=1e-8,
-                    return_details=False) -> dict:
-    """Thin wrapper; executor receives the 2n-bit readout circuit and returns counts."""
+def execute_with_vd(circuit, executor, *, observable=None, min_denominator=1e-8,
+                    return_details=False):
+    """Thin wrapper; executor receives complete measured circuits and returns counts."""
     if not callable(executor):
         raise TypeError('executor must be callable.')
     _threshold(min_denominator)
-    circuits = construct_circuits(circuit)
-    return combine_results([executor(circuits[0])], num_qubits=circuit.num_qubits,
+    circuits = construct_circuits(circuit, observable=observable)
+    return combine_results([executor(c) for c in circuits], num_qubits=circuit.num_qubits,
+                           observable=observable,
                            min_denominator=min_denominator, return_details=return_details)

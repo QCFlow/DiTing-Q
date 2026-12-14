@@ -24,3 +24,15 @@ checked numerically without importing platform code. Added validation-only
 configuration selection, source-lineage holdouts, native-gate coverage audits,
 optional residual targets, and persisted probability constraints. The local
 validation example is src/diting_q/examples/ml_fake_workflow.py.
+
+
+中文来源声明（2026-10-15；补充审计 2026-10-20）
+
+diting_q.ml 的 QEMOS 实现按用户明确要求，参考同源本地 my_work/mitigation_2666 扩展。
+来源包括 machine_learning.py 的 encode_data_QEMOS 与分布回归，train.py／train_qem_model.py／
+train_qem_model2.py 的样本生成、理想／含噪配对和随机森林，test.py 的整线路指标评价，
+simulator.py 的 Qiskit／天衍执行契约。本地原生实现不导入旧包，不分发凭据、估计器二进制或厂商源码。
+来源目录无单独 LICENSE，本声明不推定或授予来源额外许可，既有本包许可仍适用。
+2026-10-20 核对用户选定的 my_work/test/误差缓解-超算/mitigation_2666 纯 22 维编码器，
+未导入平台代码；补充验证集选模、来源留出、原生门覆盖审计、可选残差目标及概率约束持久化。
+接口见 USER_GUIDE.md／使用手册.md 与 docs/CONVENTIONS.md，示例见 examples/ml_fake_workflow.py。

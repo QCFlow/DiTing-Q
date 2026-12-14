@@ -1,6 +1,3 @@
-New: [unified offline workflow and execution stages](docs/WORKFLOW.md) (Chinese).
-All 13 technique labels share a counts-based plan/result contract; existing APIs remain compatible.
-
 <div align="center">
 
 <a href="fig/diting.png">
@@ -25,7 +22,7 @@ Prepare circuit variants. Run them on your backend. Bring the results back.</p>
   <a href="#toolbox">The toolbox</a> ·
   <a href="#workflow">How it works</a> ·
   <a href="#documentation">Documentation</a> ·
-  <a href="README.zh-CN.md">简体中文 / 完整 API</a>
+  <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 </div>
@@ -82,38 +79,33 @@ Core offline use requires no IBM Runtime account or platform credentials.
 
 </details>
 
-### 2. Prepare variants and combine results
+### 2. Prepare experiments and combine counts
 
-This example uses **zero-noise extrapolation (ZNE)**. Circuit preparation and
-post-processing run locally; you supply the execution step.
+Use the same counts interface for every technique. This ZNE example uses exact
+local probabilities to check the execution flow:
 
 ```python
 from qiskit import QuantumCircuit
-from diting_q.zne import construct_circuits, combine_results
+from qiskit.quantum_info import Statevector
+from diting_q.workflow import prepare
 
 circuit = QuantumCircuit(2)
 circuit.h(0)
 circuit.cx(0, 1)
+plan = prepare(circuit, "ZNE", observable="XX", shots=1024,
+               options={"scale_factors": [1., 3.], "random_state": 7})
 
-scales = [1.0, 2.0, 3.0]
-jobs = construct_circuits(circuit, scales, random_state=7)
-print(f"Prepared {len(jobs)} circuit variants")
+def counts_executor(job):
+    return Statevector(job.remove_final_measurements(inplace=False)).probabilities_dict()
 
-# Execute jobs on your platform, measuring the same observable in job order.
-# Below are illustrative synthetic values, not measured or hardware results.
-expectations = [0.90, 0.81, 0.73]
-mitigated = combine_results(scales, expectations)
-print(f"Illustrative extrapolated expectation: {mitigated:.3f}")
+result = plan.run(counts_executor)
+print(result.value, result.output_kind, result.resources)
 ```
 
-```text
-Prepared 3 circuit variants
-Illustrative extrapolated expectation: 1.000
-```
-
-For a ready-to-run offline demonstration, see
-[`offline_workflow_demo.py`](src/diting_q/examples/offline_workflow_demo.py).
-For full function signatures, open the [Chinese API guide](README.zh-CN.md).
+For hardware, submit each `plan.jobs` circuit with its `job.shots` and return
+counts by `job.id` to `plan.combine_results`. Keep all measured bits, including
+auxiliary registers. See the [workflow](docs/WORKFLOW.md) and
+[user guide](USER_GUIDE.md) for artifacts, measurement settings and examples.
 
 <a id="toolbox"></a>
 
@@ -131,8 +123,8 @@ suppression where it fits your execution workflow.
 | **ML** · Distribution regression | [`ml`](src/diting_q/ml) | Probability predictions from noisy results, circuit features and noise profiles |
 | **PT** · Pauli twirling | [`pt`](src/diting_q/pt) | Randomized circuit variants and optional result averaging |
 | **DD** · Dynamical decoupling | [`dd`](src/diting_q/dd) | Scheduled circuits with decoupling pulses in suitable idle windows |
-| **SV** · Symmetry verification | [`sv`](src/diting_q/sv) | I/Z-sector or fixed-Hamming-weight postselection with acceptance diagnostics |
-| **VD** · Virtual distillation | [`vd`](src/diting_q/vd) | Two-copy circuits and local Z expectations, with a purity-denominator guard |
+| **SV** · Symmetry verification | [`sv`](src/diting_q/sv) | Diagonal postselection or commuting-Pauli syndrome measurements with acceptance diagnostics |
+| **VD** · Virtual distillation | [`vd`](src/diting_q/vd) | Two-copy local Z or arbitrary Pauli measurements, with a purity-denominator guard |
 | **PEA + ZNE** · Model-based amplification | [`pea`](src/diting_q/pea) | Given-model Pauli-Lindblad sampling, per-scale averaging and ZNE extrapolation |
 | **QSE** · Quantum subspace expansion | [`qse`](src/diting_q/qse) | Offline Pauli moments and a complex, metric-regularized subspace estimator |
 | **TEM** · Tensor-network error mitigation | [`tem`](src/diting_q/tem) | Given-model middle-out MPO inversion and local Pauli IC measurement post-processing |
@@ -141,20 +133,19 @@ suppression where it fits your execution workflow.
 the estimation methods above. Read the [shared conventions](docs/CONVENTIONS.md)
 for result types, metrics and noise parameter definitions.
 
-SV, VD and PEA have offline APIs and runnable self-checks. Their current
-scope, public-source provenance, examples and limits are documented in
-[SV / VD / PEA](使用手册.md#techniques). PEA requires a supplied
-noise model; VD currently estimates local Z values using two copies, rather
-than returning an ideal distribution. Existing experiment presets keep their
-original membership and do not automatically execute the new methods.
+Measurement settings, auxiliary qubits and required model data are described
+in the [user guide](USER_GUIDE.md#techniques) and [workflow guide](docs/WORKFLOW.md).
+SV supports commuting I/X/Y/Z symmetries. VD estimates arbitrary Pauli
+expectations using two copies and an ancilla; the local Z path uses a 2n-qubit
+diagonalizer. PEA requires a supplied noise model.
 
-[QSE](使用手册.md#qse) adds offline measurement construction, result combination,
+[QSE](USER_GUIDE.md#qse) provides offline measurement construction, result combination,
 rank/conditioning diagnostics and a runnable dense-reference self-check:
 `python -m diting_q.examples.qse_demo`. It estimates observables using a
 supplied Hamiltonian and Pauli subspace; recovery is conditional on that choice.
 The [source and license notices](THIRD_PARTY_NOTICES.md) distinguishes
 the official service from open-source PNA and tensor-compression components.
-An independent [experimental TEM module](使用手册.md#tem) now implements the paper's
+An independent [TEM module](USER_GUIDE.md#tem) implements the paper's
 MPO recurrence and IC estimator, with explicit bond, compression and memory
 limits. It needs a supplied gate-noise model and IC readout data. Run
 `python -m diting_q.examples.tem_demo` for an exact local self-check.
@@ -176,9 +167,10 @@ where helpful, or keep your existing executor.
 
 | Input or task | Interface |
 |:---|:---|
-| ZNE / PEC / CDR / PT / PEA result combination | Scalar expectation values |
+| `workflow.prepare` for all techniques | Measured circuits → counts → `WorkflowResult` |
+| Native ZNE / PEC / CDR / PT / PEA result combination | Scalar expectation values |
 | REM / ML / SV result combination | Counts or probabilities |
-| Two-copy VD result combination | Full joint counts/probabilities, returning local Z expectations |
+| Two-copy VD result combination | Joint counts/probabilities, returning local Z or a specified Pauli expectation |
 | QSE result combination | Ordered Pauli readout counts or labeled Pauli expectations; returns a scalar expectation |
 | TEM result combination | Counts plus matching XYZ basis labels and a given-model MPO; returns a scalar expectation |
 | Circuit exchange | `loads_qasm`, `dumps_qasm`, `load_qasm`, `dump_qasm` |
@@ -210,10 +202,10 @@ and executing its circuits are separate operations.
 |:---|:---|
 | Read the full API in Chinese | [中文使用与 API 指南](README.zh-CN.md) |
 | Browse the documentation | [Documentation index](docs/README.md) |
-| Read the Chinese usage manual | [中文使用手册](使用手册.md) |
+| Read the user manual | [English](USER_GUIDE.md) / [中文](使用手册.md) |
 | Understand result types and noise assumptions | [Conventions](docs/CONVENTIONS.md) |
 | Add a mitigation technique | [Extension guide](docs/ADDING_A_TECHNIQUE.md) |
-| Work with ML datasets and models | [ML workflow](使用手册.md#ml) |
+| Work with ML datasets and models | [ML workflow](USER_GUIDE.md#ml) |
 | Check tests and packaging | [Release checklist](docs/RELEASE_CHECKLIST.md) |
 | Report a bug or suggest a feature | [GitHub issues](https://github.com/QCFlow/DiTing-Q/issues) |
 
