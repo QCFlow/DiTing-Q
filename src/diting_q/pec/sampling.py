@@ -103,6 +103,14 @@ def _foldable_instructions(
     return instructions
 
 
+def representation_coverage(circuit, representations):
+    """Count exactly the instructions for which sample_circuit can draw a term."""
+    available = build_representation_map(representations)
+    gates = _foldable_instructions(circuit)
+    matched = sum(_gate_key(op.name, len(qidx), op.params) in available for op, qidx in gates)
+    return {'matched': matched, 'total': len(gates)}
+
+
 def _append_fragment(
     output: QuantumCircuit,
     fragment: QuantumCircuit,

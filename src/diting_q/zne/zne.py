@@ -17,12 +17,12 @@
         ...
 
     mitigated = execute_with_zne(circuit, executor)
-    # 默认: 在 scale_factor = 1, 2, 3 上跑电路, 用 Richardson 外推到零噪声。
+    # 默认: 在 scale_factor = 1, 3, 5 上跑电路, 用 Richardson 外推到零噪声。
 
 更底层的三步流程(与 Mitiq 对齐):
     1. ``scaled = construct_circuits(circuit, scale_factors, scale_method)``
     2. ``results = [executor(c) for c in scaled]``
-    3. ``mitigated = combine_results(scale_factors, results, extrapolate)``
+    3. ``mitigated = combine_results(fold_weight_scales(scaled), results, extrapolate)``
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ from diting_q._rng import as_rng
 
 __all__ = [
     "construct_circuits",
+    "fold_weight_scales",
     "combine_results",
     "execute_with_zne",
 ]
@@ -77,6 +78,30 @@ def construct_circuits(
              else scale_method(circuit, sf)) for sf in scale_factors for _ in range(num_to_average)]
 
 
+def fold_weight_scales(circuits, *, num_to_average: int = 1) -> list[float]:
+    """Read mean realized folding scales for the scale-major execution groups.
+
+    Use on circuits returned by built-in folding, before compilation. This is
+    the ratio of folded to original gate noise weights, a proxy for physical
+    noise scaling. The hardware adapter must preserve the folded operations.
+    """
+    repeats = positive_int(num_to_average, 'num_to_average')
+    records = [(c.metadata or {}).get('diting_q_zne_folding') for c in circuits]
+    if len(records) < 2 * repeats or len(records) % repeats:
+        raise ValueError('Expected at least two complete scale-major folding groups.')
+    if any(record is None for record in records):
+        raise ValueError('Circuits must carry built-in ZNE folding metadata.')
+    requested = np.array([record['requested_scale'] for record in records]).reshape(-1, repeats)
+    if np.any(requested != requested[:, :1]):
+        raise ValueError('Expected each scale-major group to share one requested scale.')
+    weights = np.array([record['fold_weight_scale'] for record in records])
+    factors = weights.reshape(-1, repeats).mean(axis=1)
+    if np.any(np.isclose(np.diff(np.sort(factors)), 0., atol=1e-12)):
+        raise ValueError('Requested ZNE scales produced duplicate fold weights. '
+                         'Choose more widely spaced scales, such as 1, 3, and 5 for foldable gates.')
+    return scales(factors, min_size=2)
+
+
 def combine_results(
     scale_factors: list[float],
     results: list[float],
@@ -91,7 +116,7 @@ def combine_results(
     the original one-value-per-factor contract.
 
     Args:
-        scale_factors: 实际使用的缩放因子。
+        scale_factors: 实际使用的缩放因子。内置折叠可用 ``fold_weight_scales`` 获取。
         results: 对应的期望值序列。
         extrapolate: 外推函数 ``(scale_factors, exp_values) -> float``,
             见 :mod:`diting_q.zne.inference`。
@@ -134,7 +159,7 @@ def execute_with_zne(
     circuit: QuantumCircuit,
     executor,
     *,
-    scale_factors: list[float] | tuple[float, ...] = (1.0, 2.0, 3.0),
+    scale_factors: list[float] | tuple[float, ...] = (1.0, 3.0, 5.0),
     scale_noise=fold_gates_at_random,
     extrapolate=richardson_extrapolate,
     num_to_average: int = 1,
@@ -146,7 +171,7 @@ def execute_with_zne(
         circuit: 要缓解的 Qiskit 电路。
         executor: ``circuit -> float`` 的调用对象,把(可能带噪声的)电路运行
             一次并返回某个可观测量期望值的估计。
-        scale_factors: 使用的噪声缩放因子(默认 ``(1, 2, 3)``)。
+        scale_factors: 使用的噪声缩放因子(默认 ``(1, 3, 5)``)。
         scale_noise: 噪声缩放函数 ``(circuit, scale_factor) -> circuit``,
             默认 :func:`diting_q.zne.scaling.fold_gates_at_random`。
         extrapolate: 外推函数,默认 Richardson(把数据点当作高阶多项式插值后
@@ -174,6 +199,8 @@ def execute_with_zne(
     # 每个缩放因子对应 num_to_average 个缩放电路(scale-factor-major 排序)
     scaled_circuits = construct_circuits(circuit, scale_factors, scale_noise,
         num_to_average=num_to_average, random_state=random_state)
+    if scale_noise is fold_gates_at_random:
+        scale_factors = fold_weight_scales(scaled_circuits, num_to_average=num_to_average)
 
     results = [executor(circ) for circ in scaled_circuits]
 

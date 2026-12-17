@@ -2,7 +2,7 @@
 
 English | [简体中文](使用手册.md)
 
-Version: 0.6.0 · [Repository](https://github.com/QCFlow/DiTing-Q) · GPL-3.0-only
+Version: 0.7.0 · [Repository](https://github.com/QCFlow/DiTing-Q) · GPL-3.0-only
 
 This guide covers installation, platform integration, every mitigation family,
 evaluation and extension. The shared entry point is `diting_q.workflow.prepare`.
@@ -173,8 +173,10 @@ All 13 labels use this same interface, with method-specific options and artifact
 For reproducible asynchronous execution prefer result IDs over ordered lists.
 
 The output envelope contains `value`, `output_kind`, `metadata` and `resources`.
-Expectation mode accepts circuit-width I/X/Y/Z labels. Raw/REM/PT/DD/ML/SV also
-return computational-basis distributions. Native scalar methods retain their
+Expectation mode accepts circuit-width I/X/Y/Z labels. Raw/REM/PT/DD/ML/SV
+return computational-basis distributions directly. For the other eight labels,
+set `distribution_max_states` to enable diagonal reconstruction. Use
+`workflow.preflight` to check the actual plan and budget. Scalar methods retain their
 direct APIs: ZNE/PEC/CDR/PT/PEA convenience executors return floats; native
 REM/ML/SV/VD/QSE/TEM acquisitions use counts. The workflow converts measured
 counts to the correct statistic internally. See [execution stages](docs/WORKFLOW.md).
@@ -197,9 +199,8 @@ job width and readout setting. A compiler must not cancel folds or twirls.
 
 ## 5. Mitigation techniques
 
-The following exact executor makes small local interface examples runnable
-without a provider. It returns probabilities rather than finite-shot counts;
-these examples check interfaces and are not claims of noise reduction.
+The examples below run locally. The executor returns exact probabilities,
+so you can check each estimator independently of sampling noise.
 
 ```python
 from qiskit import QuantumCircuit
@@ -532,14 +533,12 @@ estimate = plan.run(exact_counts).value
 QSE builds overlap, Hamiltonian and observable matrices from Pauli moments,
 including complex Pauli-product phases, then whitens/truncates the positive
 metric support and solves an energy objective. Rank, condition, gap and PSD
-guards diagnose numerical stability, not physical accuracy. The Hamiltonian
+guards diagnose numerical stability. The Hamiltonian
 and subspace must match the target problem.
 
 For a confirmatory estimate, use the native `qse.fit_filter` on a fitting batch,
 freeze its output, acquire a separate confirmation batch and call
-`qse.evaluate_filter`. Do not select a filter and claim independent
-confirmation on the same data. The shared one-batch plan is an in-sample QSE
-estimate; the native frozen-filter workflow handles held-out evaluation.
+`qse.evaluate_filter`. The shared one-batch plan reports an in-sample estimate.
 Run `python -m diting_q.examples.qse_demo` for a complete local check.
 
 <a id="tem"></a>
@@ -557,12 +556,11 @@ estimate = plan.run(exact_counts).value
 An empty model is an explicit noiseless reference. With supplied gate noise,
 `tem.build_mitigation_map` constructs a middle-out PTM MPO inverse. Native
 `construct_circuits` and `combine_results` use matching XYZ settings and the
-map. Explicit workflow settings must cover all 3**n bases equally often; random
-uniform settings use their own statistical design. Ordinary Z counts are not
-informationally complete. Settings remain equally weighted even with different
-shot counts. Bond, inverse-gain, memory and propagated compression diagnostics
-are important resource/approximation limits, not guaranteed hardware accuracy.
-The implementation is independent and is not an official hosted TEM service.
+map. For informationally complete readout, sample bases uniformly at random or
+cover all 3**n bases equally often. Settings receive equal weight even when shot
+counts differ. For a compatible map, `measurement_design="pauli_diagonal"` selects
+the bases needed for the requested observable. Inspect bond dimensions, inverse
+gain, memory use and compression diagnostics when choosing the approximation.
 Run `python -m diting_q.examples.tem_demo` for the local model check.
 
 <a id="metrics"></a>

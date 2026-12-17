@@ -31,6 +31,7 @@ from .properties import (
     noise_profile_from_tianyan,
 )
 from .types import NoiseProfile, TrainingSample
+from .observables import train_observable_regressor, mitigate_observables
 from .circuits import generate_training_circuits, ideal_probabilities
 from .dataset import collect_training_samples, save_samples, load_samples, load_legacy_samples
 from .evaluation import split_samples, evaluate_model, train_and_evaluate, select_model
@@ -56,6 +57,8 @@ __all__ = [
     "execute_with_ml",
     "build_training_data",
     "train_random_forest",
+    "train_observable_regressor",
+    "mitigate_observables",
     "hellinger_distance",
     "hellinger_fidelity",
     "generate_training_circuits",

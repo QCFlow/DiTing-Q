@@ -11,7 +11,7 @@ Prepare circuit variants. Run them on your backend. Bring the results back.</p>
 
 <p>
   <a href="https://github.com/QCFlow/DiTing-Q/actions/workflows/ci.yml"><img src="https://github.com/QCFlow/DiTing-Q/actions/workflows/ci.yml/badge.svg" alt="CI workflow status"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.6.0-0891b2?style=flat-square&amp;labelColor=1e293b" alt="Version 0.6.0"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.7.0-0891b2?style=flat-square&amp;labelColor=1e293b" alt="Version 0.7.0"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.10%2B-2563eb?style=flat-square&amp;labelColor=1e293b" alt="Python 3.10 and newer"></a>
   <a href="docs/RELEASE_CHECKLIST.md"><img src="https://img.shields.io/badge/Qiskit-1.4%20%7C%202.x-7c3aed?style=flat-square&amp;labelColor=1e293b" alt="Validated with Qiskit 1.4 and 2.x"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-0f766e?style=flat-square&amp;labelColor=1e293b" alt="License: GPL-3.0-only"></a>
@@ -143,11 +143,12 @@ diagonalizer. PEA requires a supplied noise model.
 rank/conditioning diagnostics and a runnable dense-reference self-check:
 `python -m diting_q.examples.qse_demo`. It estimates observables using a
 supplied Hamiltonian and Pauli subspace; recovery is conditional on that choice.
-The [source and license notices](THIRD_PARTY_NOTICES.md) distinguishes
+The [source and license notices](THIRD_PARTY_NOTICES.md) distinguish
 the official service from open-source PNA and tensor-compression components.
 An independent [TEM module](USER_GUIDE.md#tem) implements the paper's
 MPO recurrence and IC estimator, with explicit bond, compression and memory
-limits. It needs a supplied gate-noise model and IC readout data. Run
+limits. Supply a gate-noise model and use IC readout or, for compatible maps,
+the [target-specific Pauli settings](docs/WORKFLOW.md). Run
 `python -m diting_q.examples.tem_demo` for an exact local self-check.
 
 <a id="workflow"></a>
@@ -168,6 +169,7 @@ where helpful, or keep your existing executor.
 | Input or task | Interface |
 |:---|:---|
 | `workflow.prepare` for all techniques | Measured circuits → counts → `WorkflowResult` |
+| `workflow.preflight` | Check materials, access and five resource limits; reuse the returned plan |
 | Native ZNE / PEC / CDR / PT / PEA result combination | Scalar expectation values |
 | REM / ML / SV result combination | Counts or probabilities |
 | Two-copy VD result combination | Joint counts/probabilities, returning local Z or a specified Pauli expectation |

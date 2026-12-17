@@ -4,7 +4,7 @@ English | [简体中文](WORKFLOW.zh-CN.md)
 
 `diting_q.workflow.prepare` builds a measured-counts plan for all 13 technique
 labels. The plan owns circuit snapshots, job IDs, result validation and planned
-resource accounting. Execution success does not establish mitigation accuracy.
+resource accounting.
 
 ```python
 from diting_q.workflow import prepare, Technique
@@ -22,8 +22,8 @@ records = {job.id: run_on_platform(job.circuit, shots=job.shots) for job in plan
 result = plan.combine_results(records)
 ```
 
-Choose one acquisition path. `prepare` never submits jobs, obtains the target's
-ideal output, trains a model, calibrates or logs into a provider. `combine_results`
+Choose one acquisition path. `prepare` builds the plan locally. Supply the fitted
+models, calibration data and executor for your platform. `combine_results`
 accepts an exact ID-to-counts mapping or a sequence in `plan.jobs` order. Repeated
 settings have distinct IDs. Missing and foreign IDs are errors.
 
@@ -34,9 +34,44 @@ Native modules may support other inputs under their own contracts.
 
 The result is `WorkflowResult(value, output_kind, metadata, resources)`.
 `output_kind="expectation"` estimates the specified I/X/Y/Z Pauli string;
-the default is Z on qubit 0. Raw, REM, PT, DD, ML and SV also support
-`output_kind="distribution"`. A distribution uses computational-basis data
-readout; an expectation is never presented as a full probability distribution.
+the default is Z on qubit 0. All 13 labels support computational-basis distributions.
+
+## Preflight and distribution reconstruction
+
+```python
+from diting_q.workflow import preflight
+
+check = preflight(circuit, "ZNE", output_kind="distribution",
+                  distribution_max_states=64, shots=1024,
+                  options={"scale_factors": [1., 3.], "random_state": 7},
+                  access={"execute": True}, budget={"shots": 2048})
+if check.can_run:
+    result = check.plan.run(counts_executor)
+else:
+    print(check.reasons, check.resources)
+```
+
+`preflight` accepts the same arguments as `prepare`. Omit `access` for local
+planning only; explicit capabilities require `execute` and, for DD, `scheduled_execution`.
+Omitted budgets are unbounded. Shots, gate_shots and settings add declared
+evidence costs; peak_qubits and max_depth take maxima. Reuse the plan to keep
+random settings fixed. The platform confirms job acceptance at submission.
+Once counts arrive, the estimators check VD purity, SV accepted mass and CDR
+design rank. Use independent references to evaluate mitigation accuracy.
+
+Raw/REM/PT/DD/ML/SV provide direct distributions. ZNE, PEC, PEC-model, CDR,
+VD, PEA, QSE and TEM require explicit `distribution_max_states` (at most 4096
+reconstructed states). Query `technique_contract(name)["distribution_strategy"]`.
+All nonidentity I/Z strings are estimated, with identity fixed at one.
+Inverse Walsh transformation and a single simplex projection after averaging
+give probabilities in q[n-1]…q[0] order. Inspect `metadata["reconstruction"]`
+for negative mass and L1 displacement. Projection may bias the result.
+Shared shots do not provide independent observations. VD uses one purity
+experiment plus one numerator per string; QSE reuses common Pauli settings.
+CDR requires `ideal_distributions` aligned with independent training circuits
+instead of scalar `ideal_results`. PEC must match at least one gate and reports
+`representation_coverage` per branch. TEM random bases can have high variance;
+use `pauli_diagonal` when the supplied map permits it.
 
 ## Techniques and required artifacts
 
@@ -48,24 +83,32 @@ readout; an expectation is never presented as a full probability distribution.
 | ZNE | Folded circuits at several scales | Within-scale average, extrapolation | None; options include scales, averaging, extrapolator |
 | PEC | Sample executable channel representations | Signed weighted estimate | `representations` |
 | PEC-model | Rebuild depolarizing representation for each branch | Signed weighted estimate | `noise_level`; retains the approximation label |
-| CDR | Independent training and target experiments | CDR/vnCDR regression | Ordered `training_circuits`, matching `ideal_results` |
+| CDR | Independent training and target experiments | CDR/vnCDR regression | `training_circuits` with matching `ideal_results` (expectation) or `ideal_distributions` (distribution) |
 | ML | Experiments matching training context | Final-circuit features, distribution prediction | `model`, `noise_profile` |
 | SV | Diagonal or ancilla Pauli checks, observable readout | Sector selection, marginalization, estimation | `selection`, e.g. {"symmetries": ["XX", "ZZ"], "sectors": [1, 1]} |
-| VD | Local Z: one 2n job; general Pauli: two 2n+1 jobs | Numerator/purity ratio | None; optional `min_denominator` |
+| VD | Local Z: one 2n-qubit job; general Pauli: two 2n+1-qubit jobs; distribution: 2ⁿ jobs on 2n+1 qubits | Numerator/purity ratio | None; optional `min_denominator` |
 | PEA | Gate-indexed model amplification | Scale average and extrapolation | `noise_models` indexed on the actual preparation |
 | QSE | Pauli moments for subspace matrices | Metric solver, observable estimate | `check_operators`, `hamiltonian` |
-| TEM | IC Pauli settings and model inverse | MPO contraction | `noise_models` |
+| TEM | IC or target-specific Pauli settings and model inverse | MPO contraction | `noise_models` |
 
 `techniques.technique_contract(name)` describes execution roles. SV, VD, QSE
 and TEM can require dedicated measurements; ordinary Z counts cannot replace
 those experiments. PEA already extrapolates: do not extrapolate twice simply
-because a display label contains ZNE. Explicit TEM `measurement_bases` must
-cover all XYZ settings equally often. Otherwise use independent uniform random
-settings from its constructor, with the corresponding measurement design.
+because a display label contains ZNE. For TEM, use independent uniform random
+settings or explicit balanced XYZ settings. With
+`options={"measurement_design": "pauli_diagonal"}`, TEM can instead select
+only the settings needed by the observable. It checks an upper bound on
+omitted Pauli transfer entries of the supplied MPO before planning acquisition.
+Use IC settings if that check fails. To share a set of bases across Pauli
+terms, call `tem.pauli_measurement_bases(mapping, observable)` with a mapping
+of term labels to coefficients. Fewer settings can increase sampling uncertainty;
+validate the supplied noise model separately.
 
-PT and DD have no accuracy-benefit gate. PT with no CX/CZ and DD with no suitable
-idle window can be valid no-ops. Missing artifacts concern a particular plan;
-they do not establish that an entire technique is impossible to execute.
+PT returns a copy when the circuit has no CX or CZ gates. DD uses the Target's
+pulse support and durations to select idle windows. It lists settings without
+pulses in `dd_settings_without_insertions`. Set `require_insertions=True`
+in the DD technique options to stop planning if any setting has no insertion.
+Check platform logs to confirm pulse execution.
 
 ## Measurement layouts
 
@@ -115,9 +158,11 @@ plan = prepare(circuit, "ZNE", observable="IZ",
 
 The Target must cover the explicit physical width. The compiler must preserve
 job width, full one-to-one readout, logical measurement meaning, folds and twirl
-frames. The shared layer checks width and full readout; it cannot prove arbitrary
-compiler equivalence. Avoid optimizations that cancel experimental folds.
-Compile X/Y rotations and auxiliary gates before DD; do not invent durations.
+frames. The shared layer checks width and terminal readout. For built-in ZNE
+folding it also rejects identical compiled instruction sequences at different
+scales and records compiled gate counts. Inspect these counts for partial
+cancellation and check the actual noise scaling on the device.
+Compile X/Y rotations and auxiliary gates before DD using target gate durations.
 For main DD, put its Target in `artifacts`; for preprocessing DD, put it in that
 `Technique.options`. Both use the same final scheduling path.
 
@@ -133,10 +178,9 @@ old PEC/CDR/ML/PEA/TEM models or training context.
    can rebuild from an explicitly supplied approximation parameter.
 2. Final compilation or DD with a circuit-dependent estimator needs
    `final_artifact_validator(branch, final_measured_circuits, artifacts) -> True`.
-   It receives the actual compiled/scheduled jobs. True records the caller's
-   applicability declaration, not a noise or accuracy certificate. Refresh the
-   model or calibration if that declaration cannot be made. Failure raises
-   `ArtifactContextError`.
+   The validator receives the compiled and scheduled jobs. Return `True` when
+   the model and training conditions apply to these jobs. On `ArtifactContextError`,
+   refresh the model or calibration and rebuild the plan.
 3. ML extracts features from the actual final circuit.
 
 ```python
@@ -149,11 +193,10 @@ plan = prepare(circuit, "PEA", observable="IZ",
     artifact_factory=models_for_branch)
 ```
 
-Factories and validators are caller-owned. Never use a test target's ideal
-output as a training label. Supplied fitted models, calibration objects and
+Provide the factory and validator. Train on independent reference circuits and
+reserve the target's ideal output for evaluation. Fitted models, calibrations and
 callbacks must stay frozen between preparation and reduction. Circuit snapshots
-and SV/QSE rule containers are copied. Arbitrary technique permutations require
-their own justified experiment and data contracts.
+and SV/QSE rule containers are copied.
 
 ## Readout and resources
 
@@ -164,14 +207,28 @@ and QSE/TEM their own settings. Main REM plus a readout callback is rejected to
 avoid accidental double correction. Job snapshots expose shots, branch and setting.
 
 Projecting quasi-probabilities to nonnegative probabilities changes the estimator.
-For signed linear scores use the native REM `mitigate_expectation` contract.
-Main REM expectation mode preserves that unprojected estimate where available.
+Main REM expectation mode uses unprojected estimates when supported. For M3
+this evaluates the Pauli parity on the observed support, without enumerating
+all possible bitstrings. Distribution mode retains the model's probability
+projection.
+
+For supported methods, `metadata["matched_baseline"]` pairs the estimate with
+the counts from the same jobs before the readout callback and native reduction.
+For built-in ZNE this is the scale-1 data. Any PT/DD circuit preprocessing is
+still part of those jobs; use a separate untreated acquisition to measure its
+effect. A same-count comparison does not equalize acquisition costs.
+
+Pauli VD's `plan.run(executor)` checks the purity estimate before acquiring the
+numerator. Asynchronous runners should submit the first setting of each branch
+and call `plan.check_first_result(job.id, counts)` before submitting the
+numerator settings. This avoids spending shots on an unstable ratio.
 
 `resources` reports planned acquisition shots, gate_shots, settings, peak_qubits
 and max_depth. `evidence_cost` explicitly declares calibration, training or
-model-learning resources once per plan. Absence of a declaration does not prove
-zero evidence cost. Offline replay retains the acquisition ledger and does not
-claim to have executed quantum jobs. Verify actual shots and time in platform logs.
+model-learning resources once per plan. `metadata["resource_breakdown"]` lists
+job resources and declared costs separately. Totals include only reported costs.
+Offline replay shows the original acquisition plan. Verify actual shots and
+time in platform logs.
 
 ## Repeated sampling and examples
 
@@ -182,4 +239,4 @@ value = zne.combine_results([1, 3], values_in_scale_major_order, num_to_average=
 
 Results are scale-major; average within each scale before extrapolation.
 Run `python -m diting_q.examples.workflow_demo` for a local exact-probability
-interface check. This is not a hardware mitigation benchmark.
+interface check.

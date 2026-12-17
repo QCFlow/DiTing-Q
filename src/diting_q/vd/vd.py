@@ -35,6 +35,31 @@ def _threshold(value):
     return float(value)
 
 
+def _ancilla_expectation(result, n):
+    counts = canonical_counts(result, num_bits=2*n+1)
+    total = math.fsum(counts.values())
+    return math.fsum(v * (1 if k[0] == '0' else -1) for k, v in counts.items()) / total, total
+
+
+def _checked_purity(estimate, threshold):
+    if estimate <= threshold:
+        raise UnstableNormalizationError(
+            f'Estimated purity {estimate:g} is <= min_denominator {threshold:g}.')
+    return estimate
+
+
+def check_denominator(result, *, num_qubits, min_denominator=1e-8):
+    """Check the 2n+1-bit purity test before submitting a Pauli VD numerator.
+
+    Use the same counts processing as in combine_results. Passing this numerical
+    guard does not establish that the joint circuit estimates purity accurately.
+    """
+    n = positive_int(num_qubits, 'num_qubits')
+    threshold = _threshold(min_denominator)
+    value, _ = _ancilla_expectation(result, n)
+    return _checked_purity(value, threshold)
+
+
 def construct_circuits(circuit: QuantumCircuit, *, observable=None) -> list[QuantumCircuit]:
     """Return one 2n-qubit circuit with two copies and full identity readout.
 
@@ -91,8 +116,8 @@ def combine_results(results, *, num_qubits=None, observable=None, min_denominato
     including the estimated purity and unnormalized local numerators.
     With observable, return a scalar from two 2n+1-bit mappings ordered
     denominator then numerator; details contain expectation/numerator/denominator.
-    The threshold is a numerical guard, not a confidence certificate. No
-    clipping is performed: finite-shot estimates can exceed [-1,1].
+    The threshold guards against division by small purity estimates.
+    Finite-shot estimates remain unclipped and can exceed [-1,1].
     """
     threshold = _threshold(min_denominator)
     if isinstance(results, Mapping):
@@ -103,23 +128,14 @@ def combine_results(results, *, num_qubits=None, observable=None, min_denominato
         pauli_label(observable, n)
         if len(results) != 2:
             raise ValueError('Pauli VD expects denominator then numerator counts (two mappings).')
-        moments = []
-        masses = []
-        for item in results:
-            counts = canonical_counts(item, num_bits=2*n+1)
-            total = math.fsum(counts.values())
-            masses.append(total)
-            moments.append(math.fsum(v * (1 if k[0] == '0' else -1)
-                                     for k, v in counts.items()) / total)
-        denominator, numerator = moments
-        if denominator <= threshold:
-            raise UnstableNormalizationError(
-                f'Estimated purity {denominator:g} is <= min_denominator {threshold:g}.')
+        denominator, mass_den = _ancilla_expectation(results[0], n)
+        _checked_purity(denominator, threshold)
+        numerator, mass_num = _ancilla_expectation(results[1], n)
         value = numerator / denominator
         if not return_details:
             return value
         return {'expectation': value, 'observable': observable, 'numerator': numerator,
-                'denominator': denominator, 'input_mass': masses, 'num_copies': 2,
+                'denominator': denominator, 'input_mass': [mass_den, mass_num], 'num_copies': 2,
                 'num_qubits': n, 'min_denominator': threshold}
     if len(results) != 1:
         raise ValueError('Two-copy VD expects exactly one result mapping.')
@@ -144,9 +160,7 @@ def combine_results(results, *, num_qubits=None, observable=None, min_denominato
         denominator += probability * product
         for i, (a, b) in enumerate(zip(first, second)):
             numerators[i] += probability * product * factors[i] * (1 - a - b)
-    if denominator <= threshold:
-        raise UnstableNormalizationError(
-            f'Estimated purity {denominator:g} is <= min_denominator {threshold:g}.')
+    _checked_purity(denominator, threshold)
     expectations = {f'Z{i}': value / denominator for i, value in enumerate(numerators)}
     if not return_details:
         return expectations
@@ -163,6 +177,9 @@ def execute_with_vd(circuit, executor, *, observable=None, min_denominator=1e-8,
         raise TypeError('executor must be callable.')
     _threshold(min_denominator)
     circuits = construct_circuits(circuit, observable=observable)
-    return combine_results([executor(c) for c in circuits], num_qubits=circuit.num_qubits,
+    first = executor(circuits[0])
+    if observable is not None:
+        check_denominator(first, num_qubits=circuit.num_qubits, min_denominator=min_denominator)
+    return combine_results([first] + [executor(c) for c in circuits[1:]], num_qubits=circuit.num_qubits,
                            observable=observable,
                            min_denominator=min_denominator, return_details=return_details)

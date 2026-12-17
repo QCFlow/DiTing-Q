@@ -61,7 +61,7 @@ from diting_q import workflow
 from diting_q.metrics import hellinger_distance, hellinger_fidelity
 from diting_q.io import dump_qasm, dumps_qasm, load_qasm, loads_qasm
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 __all__ = [
     "zne",

@@ -4,7 +4,7 @@ type: software
 title: DiTing-Q
 authors:
   - name: DiTing-Q contributors
-version: 0.6.0
+version: 0.7.0
 license: GPL-3.0-only
 repository-code: https://github.com/QCFlow/DiTing-Q
 url: https://github.com/QCFlow/DiTing-Q

@@ -12,9 +12,11 @@ Mthree矩阵无感知缓解方法
 
 from qiskit.result import Counts
 from typing import List, Dict, Union, Optional
+import math
 import time
 import numpy as np
 import tracemalloc
+from diting_q._measurement import pauli_label
 from .base_mitigation import BaseMitigationMethod, MitigationResult, CalibrationResult
 from .readout_utils import (canonical_counts, positive_integer, validate_qubits,
                             local_assignment_from_counts, independent_assignment_from_counts)
@@ -191,6 +193,20 @@ class MThreeMitigation(BaseMitigationMethod):
             # the quasi expectation and explicitly report unavailable uncertainty.
             expval = sum(quasi.get(state, 0) * coeff for state, coeff in diagonal_ops.items())
             return float(expval), None
+
+    def mitigate_pauli_expectation(self, counts, pauli, *, distance=None):
+        """Evaluate an I/Z parity directly on the observed-support M3 quasi distribution."""
+        if not self.calibrated:
+            raise RuntimeError('calibrate before mitigate')
+        n = len(self.qubit_list)
+        pauli_label(pauli, n)
+        if set(pauli) - {'I', 'Z'}:
+            raise ValueError('M3 expects an I/Z label after measurement-basis rotation.')
+        counts = canonical_counts(counts, n)
+        quasi = self.mit.apply_correction(counts, qubits=self.qubit_list, distance=distance)
+        mask = int(''.join('1' if p == 'Z' else '0' for p in pauli), 2)
+        return math.fsum(weight * (-1)**((int(key, 2) & mask).bit_count())
+                         for key, weight in quasi.items())
 
     def reset_calibration(self):
         """Clear local data without opening or querying a system."""

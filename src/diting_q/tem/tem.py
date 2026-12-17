@@ -24,6 +24,7 @@ from qiskit import QuantumCircuit
 from qiskit.quantum_info import Operator
 
 from diting_q._rng import as_rng
+from diting_q._measurement import parity
 from diting_q._stateprep import state_preparation
 from diting_q._validation import positive_int
 from diting_q.distributions import canonical_counts
@@ -81,7 +82,8 @@ def construct_circuits(circuit: QuantumCircuit, *, measurement_bases=None,
         measured = prepared.copy()
         measured.name = f'tem_{index}_{label}'
         measured.metadata = deepcopy(prepared.metadata or {})
-        measured.metadata['diting_q_tem'] = {'basis': label, 'basis_probability_per_qubit': 1/3}
+        measured.metadata['diting_q_tem'] = {
+            'basis': label, 'basis_probability_per_qubit': 1/3 if measurement_bases is None else None}
         for qubit, axis in enumerate(reversed(label)):
             if axis == 'Y':
                 measured.sdg(qubit)
@@ -128,8 +130,8 @@ def build_mitigation_map(circuit: QuantumCircuit, noise_models, *,
     not extra quantum gates. max_intermediate_elements bounds uncompressed core
     storage and the largest two-site block (not total RAM/SVD workspace).
     Relative singular cutoff and max bond dimension control local SVD truncation.
-    Returned dict contains real cores and diagnostics; local discarded norms
-    are not a final systematic-error certificate. Model input is not mutated.
+    The result contains real cores and local truncation diagnostics.
+    Evaluate overall bias on independent references. The input model is unchanged.
     """
     prepared = state_preparation(circuit)
     bond = positive_int(max_bond_dimension, 'max_bond_dimension')
@@ -271,6 +273,94 @@ def _observable(observable, n):
     return terms
 
 
+def _compatible(pauli, basis):
+    return all(p == 'I' or p == b for p, b in zip(pauli, basis))
+
+
+def _omitted_row_bound(cores, pauli):
+    # Bound the L1 norm of the omitted PTM entries using nonnegative
+    # contractions. Track paths with and without an off-diagonal choice.
+    diagonal = np.ones(1)
+    omitted = np.zeros(1)
+    with np.errstate(over='ignore', invalid='ignore'):
+        for core, p in zip(cores, reversed(pauli)):
+            index = 'IXYZ'.index(p)
+            row = np.abs(core[:, index, :, :])
+            same = row[:, index, :]
+            other = np.sum(row[:, [j for j in range(4) if j != index], :], axis=1)
+            omitted = omitted @ (same + other) + diagonal @ other
+            diagonal = diagonal @ same
+    return float(omitted[0])
+
+
+def _diagonal_terms(cores, terms):
+    bounds = {p: _omitted_row_bound(cores, p) for p, c in terms.items() if c}
+    if not all(math.isfinite(v) for v in bounds.values()):
+        raise TEMStabilityError('Nonfinite bound for omitted Pauli transfer terms.')
+    bound = math.fsum(abs(terms[p]) * v for p, v in bounds.items())
+    if bound > 1e-8:
+        raise ValueError('Pauli-diagonal TEM would omit significant transfer terms; use IC measurements.')
+    return bound
+
+
+def _required_settings(terms, labels):
+    if any(c and not any(_compatible(p, b) for b in labels) for p, c in terms.items()):
+        raise ValueError('TEM measurement bases do not cover every nonzero observable term.')
+
+
+def pauli_measurement_bases(mitigation_map, observable, *, measurement_bases=None):
+    """Plan compatible XYZ bases for the requested Pauli terms of a diagonal PTM.
+
+    Refuse if omitted transfer entries can contribute appreciably for the
+    supplied map. Explicit bases are also allowed if they cover all terms.
+    """
+    n, cores = _validated_map(mitigation_map)
+    terms = _observable(observable, n)
+    _diagonal_terms(cores, terms)
+    if measurement_bases is not None:
+        labels = _basis_labels(measurement_bases, n)
+        _required_settings(terms, labels)
+        return labels
+    groups = []
+    for p in sorted((p for p, c in terms.items() if c), key=lambda p: (p.count('I'), p)):
+        for i, group in enumerate(groups):
+            if all(a == b or 'I' in (a, b) for a, b in zip(group, p)):
+                groups[i] = ''.join(b if a == 'I' else a for a, b in zip(group, p))
+                break
+        else:
+            groups.append(p)
+    return [group.replace('I', 'Z') for group in groups] or ['Z' * n]
+
+
+def _combine_diagonal(results, labels, cores, terms, mitigation_map, return_details):
+    bound = _diagonal_terms(cores, terms)
+    _required_settings(terms, labels)
+    counts = [canonical_counts(item, num_bits=len(labels[0])) for item in results]
+    raw, corrected = {}, {}
+    eye = np.eye(4)
+    for p, coefficient in terms.items():
+        if not coefficient:
+            continue
+        estimates = [parity(item, p) for item, b in zip(counts, labels) if _compatible(p, b)]
+        raw[p] = math.fsum(estimates) / len(estimates)
+        gain = contract(cores, p, [eye['IXYZ'.index(axis)] for axis in reversed(p)])
+        corrected[p] = raw[p] * gain
+    expectation = math.fsum(terms[p] * value for p, value in corrected.items())
+    if not math.isfinite(expectation):
+        raise TEMStabilityError('Nonfinite TEM expectation.')
+    if not return_details:
+        return expectation
+    return {'expectation': expectation,
+            'unmitigated_expectation': math.fsum(terms[p] * value for p, value in raw.items()),
+            'per_term_expectations': corrected, 'per_term_unmitigated': raw,
+            'measurement_bases': labels, 'num_measurement_circuits': len(labels),
+            'input_mass': [math.fsum(item.values()) for item in counts],
+            'standard_error': None, 'measurement_design': 'pauli_diagonal',
+            'measurement_design_verified': True, 'accuracy_certified': False,
+            'omitted_transfer_bound_exact_arithmetic': bound,
+            'map_diagnostics': deepcopy(mitigation_map.get('diagnostics', {}))}
+
+
 def combine_results(results, measurement_bases, mitigation_map, observable, *, return_details=False,
                     measurement_design=None):
     """Contract IC measurement duals through the given MPO, returning an expectation.
@@ -288,12 +378,14 @@ def combine_results(results, measurement_bases, mitigation_map, observable, *, r
     explicitly declares independent uniform setting draws. Then sample SE uses
     setting clusters, not total shots; fewer than two settings still yields None.
     'balanced' checks exhaustive equal XYZ multiplicities without inferring SE.
+    'pauli_diagonal' uses only compatible settings for each requested term,
+    and checks that the omitted transfer terms of the supplied MPO are negligible.
     No confidence certificate or calibration/model uncertainty is inferred.
     """
     n, cores = _validated_map(mitigation_map)
     labels = _basis_labels(measurement_bases, n)
-    if measurement_design not in {None, 'random_uniform', 'balanced'}:
-        raise ValueError('measurement_design must be None, random_uniform or balanced.')
+    if measurement_design not in {None, 'random_uniform', 'balanced', 'pauli_diagonal'}:
+        raise ValueError('Unknown TEM measurement design.')
     if measurement_design == 'balanced':
         from collections import Counter
         frequencies = Counter(labels)
@@ -305,6 +397,8 @@ def combine_results(results, measurement_bases, mitigation_map, observable, *, r
     if len(results) != len(labels):
         raise ValueError('Result count must match measurement_bases, including repeated settings.')
     terms = _observable(observable, n)
+    if measurement_design == 'pauli_diagonal':
+        return _combine_diagonal(results, labels, cores, terms, mitigation_map, return_details)
     estimates, raw_estimates, masses = [], [], []
     for label, data in zip(labels, results):
         counts = canonical_counts(data, num_bits=n)
@@ -353,7 +447,7 @@ def execute_with_tem(circuit, executor, noise_models, observable, *,
                      measurement_bases=None, num_samples=None, random_state=None,
                      max_bond_dimension=32, svd_cutoff=1e-12,
                      max_intermediate_elements=8_000_000, max_inverse_gain=1e6,
-                     return_details=False):
+                     return_details=False, measurement_design=None):
     """Thin build/construct/execute/combine wrapper; executor returns counts."""
     if not callable(executor):
         raise TypeError('executor must be callable.')
@@ -362,9 +456,26 @@ def execute_with_tem(circuit, executor, noise_models, observable, *,
         svd_cutoff=svd_cutoff, max_intermediate_elements=max_intermediate_elements,
         max_inverse_gain=max_inverse_gain)
     _observable(observable, circuit.num_qubits)
+    design = measurement_design
+    if design == 'pauli_diagonal':
+        measurement_bases = pauli_measurement_bases(mitigation_map, observable,
+                                                   measurement_bases=measurement_bases)
+    elif design is not None:
+        if design == 'balanced':
+            from collections import Counter
+            if measurement_bases is None:
+                raise ValueError('balanced requires explicit XYZ bases.')
+            measurement_bases = _basis_labels(measurement_bases, circuit.num_qubits)
+            frequencies = Counter(measurement_bases)
+            if len(frequencies) != 3**circuit.num_qubits or len(set(frequencies.values())) != 1:
+                raise ValueError('balanced requires every XYZ basis equally often.')
+        elif design != 'random_uniform' or measurement_bases is not None:
+            raise ValueError('random_uniform requires randomly generated bases; unknown or conflicting design.')
+    else:
+        design = 'random_uniform' if measurement_bases is None else None
     circuits = construct_circuits(circuit, measurement_bases=measurement_bases,
                                   num_samples=num_samples, random_state=random_state)
     bases = [item.metadata['diting_q_tem']['basis'] for item in circuits]
     return combine_results([executor(item) for item in circuits], bases, mitigation_map,
                            observable, return_details=return_details,
-                           measurement_design='random_uniform' if measurement_bases is None else None)
+                           measurement_design=design)

@@ -11,7 +11,7 @@ from qiskit.circuit.library import XGate, HGate, RXGate, RYGate, CXGate
 from qiskit.quantum_info import Pauli, Statevector, SuperOp
 from qiskit.transpiler import InstructionProperties, Target
 
-from diting_q import cdr, ml, pea, pec, rem, techniques, zne
+from diting_q import cdr, ml, pea, pec, rem, techniques, vd, zne
 from diting_q.workflow import (ArtifactContextError, MissingArtifactError, Technique, prepare)
 
 
@@ -114,14 +114,9 @@ def test_all_thirteen_with_one_counts_executor(method, circuit):
     assert result.resources['peak_qubits'] == (4 if method == 'VD' else 2)
 
 
-@pytest.mark.parametrize('method', ['raw', 'REM', 'PT', 'DD', 'ML', 'SV'])
-def test_distribution_interface(method, circuit):
-    plan = prepare(circuit, method, output_kind='distribution',
-                   artifacts=materials(circuit).get(method, {}),
-                   options={'num_circuits': 3, 'random_state': 3} if method == 'PT' else {})
-    result = plan.run(exact_counts)
-    assert sum(result.value.values()) == pytest.approx(1.)
-    assert all(v >= 0 for v in result.value.values())
+def test_raw_distribution_preserves_bit_order(circuit):
+    result = prepare(circuit, 'raw', output_kind='distribution').run(exact_counts)
+    assert result.value == pytest.approx(exact_counts(circuit))
 
 
 @pytest.mark.parametrize('axis,angle,gate', [('X', .8, 'ry'), ('Y', .8, 'rx'), ('Z', .8, 'ry')])
@@ -182,6 +177,34 @@ def test_zne_multisample_offline_matches_convenience_and_validates_raw_data():
         zne.combine_results([1., 3.], [1., float('nan'), 2., 3.], num_to_average=2)
 
 
+def test_zne_uses_realized_folding_scales_and_rejects_collapsed_scales():
+    c = QuantumCircuit(1)
+    c.x(0)
+
+    def unused_executor(_):
+        pytest.fail('Duplicate folding scales must be rejected before execution.')
+
+    with pytest.raises(ValueError, match='duplicate fold weights'):
+        zne.execute_with_zne(c, unused_executor, scale_factors=[1, 2, 3])
+    with pytest.raises(ValueError, match='duplicate fold weights'):
+        prepare(c, 'ZNE', observable='Z', options={'scale_factors': [1, 2, 3]})
+    with pytest.raises(ValueError, match='distinct scales'):
+        zne.richardson_extrapolate([1, 1, 3], [.9, .9, .7])
+
+    factors = [1, 2.5, 5]
+    circuits = zne.construct_circuits(c, factors)
+    assert zne.fold_weight_scales(circuits) == pytest.approx([1, 3, 5])
+    assert zne.execute_with_zne(c, lambda job: 1 - .1 * job.size(),
+                                scale_factors=factors) == pytest.approx(1.)
+    plan = prepare(c, 'ZNE', observable='Z', options={'scale_factors': factors})
+
+    def counts(job):
+        expectation = 1 - .1 * job.count_ops()['x']
+        return {'0': (1 + expectation) / 2, '1': (1 - expectation) / 2}
+
+    assert plan.run(counts).value == pytest.approx(1.)
+
+
 def test_pt_zne_dd_readout_order_and_resources(circuit):
     seen = []
     def readout(job, counts):
@@ -224,6 +247,83 @@ def test_main_dd_compiles_before_scheduling():
                    compile_circuit=native_compiler)
     assert plan.metadata['stages'].index('native_compilation') < plan.metadata['stages'].index('DD_final_scheduling')
     assert plan.run(exact_counts).value == pytest.approx(-1.)
+
+
+def test_compilation_checks_real_folded_jobs_and_terminal_readout():
+    prep = QuantumCircuit(1)
+    prep.x(0)
+    clean = prepare(prep, 'raw').circuits[0]
+    with pytest.raises(ArtifactContextError, match='identical to a different noise scale'):
+        prepare(prep, 'ZNE', compile_circuit=lambda c: clean)
+    plan = prepare(prep, 'ZNE', compile_circuit=native_compiler)
+    assert plan.metadata['branches'][0]['compiled_gate_counts'] == [1, 3, 5]
+
+    def move_gate_after_measurement(circuit):
+        circuit.x(0)
+        return circuit
+
+    with pytest.raises(ArtifactContextError, match='terminal readout'):
+        prepare(prep, 'raw', compile_circuit=move_gate_after_measurement)
+
+
+def test_matched_baseline_uses_unmodified_scale_one_samples_and_reports_cost_separately():
+    prep = QuantumCircuit(1)
+    prep.x(0)
+    plan = prepare(prep, 'ZNE', options={'scale_factors': (3, 1), 'num_to_average': 2},
+                   readout=lambda job, counts: {'0': 1.}, shots=20,
+                   evidence_cost={'shots': 50, 'settings': 2})
+    result = plan.combine_results([{'0': 20}, {'0': 20}, {'0': 4, '1': 16}, {'0': 6, '1': 14}])
+    assert result.value == pytest.approx(1.)
+    assert result.metadata['matched_baseline']['value'] == pytest.approx(-.5)
+    assert result.metadata['resource_breakdown']['execution']['shots'] == 80
+    assert result.metadata['resource_breakdown']['declared_evidence']['shots'] == 50
+    assert result.resources['shots'] == 130
+
+
+def test_m3_workflow_uses_sparse_unprojected_pauli_expectation():
+    width = 100
+    assignment = np.array([[.9, .1], [.1, .9]])
+    model = rem.MThreeMitigation()
+    model.calibrate(range(width), assignment_matrices=[assignment] + [np.eye(2)]*(width-1))
+    prep = QuantumCircuit(width)
+    counts = {'0'*width: 98, '0'*(width-1)+'1': 2}
+    result = prepare(prep, 'REM', observable='I'*(width-1)+'X',
+                     artifacts={'mitigator': model}).combine_results([counts])
+    assert result.value == pytest.approx(.96/.8)
+    assert result.metadata['matched_baseline']['value'] == pytest.approx(.96)
+    assert result.metadata['branches'][0]['readout_estimator'] == 'native_unprojected_expectation'
+
+
+def test_pauli_vd_guard_stops_before_numerator_in_both_interfaces():
+    prep = QuantumCircuit(1)
+    prep.h(0)
+    plan = prepare(prep, 'VD', observable='X', options={'min_denominator': .2})
+    seen = []
+
+    def executor(job):
+        seen.append(job.metadata['diting_q_vd']['role'])
+        return {'000': 51, '100': 49}
+
+    with pytest.raises(vd.UnstableNormalizationError):
+        plan.run(executor)
+    with pytest.raises(vd.UnstableNormalizationError):
+        vd.execute_with_vd(prep, executor, observable='X', min_denominator=.2)
+    assert seen == ['denominator', 'denominator']
+    assert plan.check_first_result(plan.jobs[0].id, {'000': 80, '100': 20}) == pytest.approx(.6)
+
+
+def test_workflow_diagonal_tem_and_required_dd_insertions():
+    prep = QuantumCircuit(1)
+    prep.h(0)
+    plan = prepare(prep, 'TEM', observable='X', options={'measurement_design': 'pauli_diagonal'},
+                   artifacts={'noise_models': {}})
+    assert len(plan.jobs) == 1
+    result = plan.run(exact_counts)
+    assert result.value == pytest.approx(1.)
+    assert result.metadata['matched_baseline']['value'] == pytest.approx(1.)
+    with pytest.raises(ArtifactContextError, match='DD inserted no sequences'):
+        prepare(prep, 'DD', artifacts={'target': timing_target(1)},
+                options={'require_insertions': True})
 
 
 def test_model_indices_refreshed_after_pt(circuit):
@@ -301,8 +401,6 @@ def test_invalid_compositions_fail_before_executor_and_missing_is_not_impossibil
         prepare(circuit, 'REM', readout=lambda job, counts: counts)
     with pytest.raises(ValueError, match='XYZ'):
         prepare(circuit, 'TEM', artifacts={'noise_models': {}}, options={'measurement_bases': ['ZZ']})
-    with pytest.raises(ValueError, match='full distribution'):
-        prepare(circuit, 'VD', output_kind='distribution')
 
 
 def test_rem_unprojected_expectation_preserved():

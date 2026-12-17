@@ -11,7 +11,7 @@
 
 <p>
   <a href="https://github.com/QCFlow/DiTing-Q/actions/workflows/ci.yml"><img src="https://github.com/QCFlow/DiTing-Q/actions/workflows/ci.yml/badge.svg" alt="CI 工作流状态"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-0.6.0-0891b2?style=flat-square&amp;labelColor=1e293b" alt="版本 0.6.0"></a>
+  <a href="CHANGELOG.zh-CN.md"><img src="https://img.shields.io/badge/version-0.7.0-0891b2?style=flat-square&amp;labelColor=1e293b" alt="版本 0.7.0"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.10%2B-2563eb?style=flat-square&amp;labelColor=1e293b" alt="Python 3.10 及以上"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-0f766e?style=flat-square&amp;labelColor=1e293b" alt="许可证 GPL-3.0-only"></a>
 </p>
@@ -41,7 +41,7 @@
 SV 支持对易 Pauli 对称性的辅助比特测量；VD 支持两副本局部 Z 与任意 Pauli 期望值；
 PEA、TEM 使用调用方提供的噪声模型，QSE 使用指定 Hamiltonian 与 Pauli 扩展基。
 
-当前版本 **0.6.0**。各技术统一采用[结果、指标、噪声参数与实验口径](docs/CONVENTIONS.zh-CN.md)。
+当前版本 **0.7.0**。各技术统一采用[结果、指标、噪声参数与实验口径](docs/CONVENTIONS.zh-CN.md)。
 
 工具包名称为 **DiTing-Q**，Python 包名为 **`diting_q`**。
 在本独立仓库根目录安装可编辑包：
@@ -215,10 +215,9 @@ src/diting_q/
 
 ## 快速换后端 / 接真机(interface_swap_demo)
 
-包内所有方法只接受 **executor**(`QuantumCircuit -> float`,REM 为 `-> counts`),
-内部从不自己建模拟器或连真机。因此**换后端 = 换 executor 这一个函数**,包代码
-零改动。executor 之内做 ①转译到目标(`transpile`)、②提交运行、③取 counts;
-之外(校准、REM、ZNE/PEC/CDR、回归)全部原样复用。
+跨技术统一使用 [workflow.preflight 与 prepare](docs/WORKFLOW.zh-CN.md)。
+13 类技术都接收 `已测量线路 -> counts` 的执行器。后端负责提交与回收，编译应在
+最终调度前完成。换设备后需核对布局、时序和校准材料。各原生 API 仍保留自己的执行器契约。
 
 `examples/interface_swap_demo.py` 在同一电路上用**两种完全不同接口**跑同一条
 流水线(raw → REM → CDR+REM),证明可即插即拔:
@@ -251,14 +250,11 @@ executor = counts_from_sampler(sampler)
 
 `compare_mitigations_demo` 固定一个算法电路，在
 `AerSimulator.from_backend(FakeManilaV2())` 构造的校准快照噪声模型上比较技术和组合。
-这是本地含噪模拟，不是真机运行；它展示的是一个 Pauli 期望值的绝对误差，
-不是整线路海林格保真度，也不是跨线路性能排名。
+示例在本地进行含噪模拟，以指定 Pauli 期望值的绝对误差比较结果。
 
-REM 的收益依赖读出校准是否匹配；CDR 依赖训练数据覆盖；`PEC-model` 依赖其
-去极化近似，不能据单次改善声称信道模型准确。组合可能改善也可能退化；只看结果
-变差不能把原因确定为“重复消偏”。需要单独检查模型失配、方差和非线性投影。
-DD/PT 的作用取决于实际噪声频谱及实现开销，不能据 Fake 快照下的一次无改善推断
-它们在真机上的效果。Aer 也可以显式模拟相干误差，见 `pt_demo`。
+分析组合效果时，先检查 REM 的读出校准、CDR 的训练数据覆盖和 `PEC-model` 的去极化近似，
+再比较采样方差和概率投影带来的变化。评估 DD/PT 时还需考虑设备噪声频谱和额外门开销。
+相干误差的模拟方法见 `pt_demo`。
 
 不同版本和参数下的数字以各次运行保存的输出为准。完整分布实验应保存原始
 counts，使用 `diting_q.metrics.hellinger_fidelity`，并按统一预算和独立重复评价。

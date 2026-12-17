@@ -2,7 +2,11 @@
 
 English | [简体中文](CHANGELOG.zh-CN.md)
 
-## Unreleased
+## 0.7.0 — 2026-12-17
+
+- Add workflow preflight, five resource limits and scoped failure reasons.
+  Support opt-in joint distribution reconstruction for eight scalar estimators;
+  report projection diagnostics. Reject unmatched PEC banks before acquisition.
 
 - Cover I/X/Y/Z readout across all 13 shared counts-workflow labels. Add commuting
   Pauli syndrome circuits for SV and arbitrary-Pauli two-copy Hadamard tests for
@@ -30,8 +34,7 @@ English | [简体中文](CHANGELOG.zh-CN.md)
   evaluation, explicit M3/CTMP response assumptions and CTMP conditioned mass,
   IBU nonconvergence policies, caller-supplied DD targets and strict pulse timings,
   frozen QSE filter confirmation, TEM cluster SE and propagated compression bounds,
-  and PEC representation provenance. These diagnostics do not certify hardware
-  accuracy or mitigation benefit. DD timing estimates now require simulation opt-in.
+  and PEC representation provenance. DD timing estimates require simulation opt-in.
 - Add an independent experimental offline TEM module: given-model Pauli-Lindblad
   inverse noise, middle-out PTM MPO updates, SVD compression, local Pauli IC
   measurement circuits and unclipped observable estimates. Support reversed and

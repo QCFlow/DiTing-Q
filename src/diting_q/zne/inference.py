@@ -32,6 +32,7 @@ from collections.abc import Callable, Sequence
 from typing import TypeAlias
 
 import numpy as np
+from diting_q._validation import finite_vector, positive_int
 try:  # numpy >= 2.0
     from numpy.exceptions import RankWarning
 except ImportError:  # numpy ~1.26
@@ -171,13 +172,18 @@ def poly_extrapolate(
     Returns:
         零噪声极限 float;或当 ``full_output=True`` 时返回完整 5 元组。
     """
-    if len(scale_factors) != len(exp_values) or len(scale_factors) < 2:
+    scale_factors = finite_vector(scale_factors, 'scale_factors', min_size=2)
+    exp_values = finite_vector(exp_values, 'exp_values', min_size=2)
+    order = positive_int(order, 'order')
+    if len(scale_factors) != len(exp_values):
         raise ValueError("At least two (scale_factor, expectation) points are needed.")
-    if order < 1 or order > len(scale_factors) - 1:
+    if order > len(scale_factors) - 1:
         raise ValueError(
             "The extrapolation order must satisfy 1 <= order <= "
             "len(scale_factors) - 1."
         )
+    if np.unique(scale_factors).size <= order:
+        raise ValueError('Polynomial extrapolation requires at least order + 1 distinct scales.')
 
     opt_params, params_cov = polyfit(scale_factors, exp_values, order)
 

@@ -4,8 +4,8 @@ English | [简体中文](CONVENTIONS.zh-CN.md)
 
 Use the [workflow contract](WORKFLOW.md) across techniques. Display-label order
 is separate from execution order. Record preprocessing, experiment design,
-acquisition and estimation separately. Preprocessing needs no accuracy gate
-and does not automatically preserve a downstream model's validity.
+acquisition and estimation separately. Recheck noise models and calibration
+data whenever preprocessing changes the circuit or its timing.
 
 ## Names and responsibilities
 
@@ -30,10 +30,10 @@ and does not automatically preserve a downstream model's validity.
 `techniques.technique_label` expands their actual members and retains PEC-model.
 Display ordering does not imply commutation or execution order. Preset members
 must be specified in the experiment manifest. PEA already performs extrapolation.
-SV and VD are not general ideal-state samplers. QSE's denominator is not an
-acceptance rate; rank/PSD tolerances are numerical choices, not statistical
-certification. TEM settings have equal weight, even when their shots differ;
-compression and inverse-gain limits are not final accuracy certificates.
+SV reports sector acceptance; VD normalizes by purity. QSE uses a separate
+normalization factor and rank/PSD tolerances for numerical stability.
+TEM weights IC settings equally even when shot counts differ. Check discarded
+norms and inverse gain to assess compression error and noise amplification.
 
 CDR and ML are supervised methods; ML names this package's distribution regressor,
 not all learning-based mitigation. Neither may train on a test target's ideal
@@ -151,15 +151,22 @@ itself equalizes all costs. State amortization denominators. Deduplicate actual
 jobs globally rather than repeatedly adding a shared calibration per result.
 
 PEC's automatic count `ceil((gamma/precision)**2)` is a bounded-scalar sampling
-scale, not a distribution-fidelity guarantee. Reject an infeasible budget instead
-of truncating it and claiming precision. `pec_error=std(ddof=1)/sqrt(N)` requires
+estimate. If it exceeds the budget, adjust the precision target or increase the
+budget. Evaluate distribution fidelity separately. `pec_error=std(ddof=1)/sqrt(N)` requires
 at least two independent executions; it is None for insufficient samples or
 correlated reused executions with `force_run_all=False`.
 
 Random APIs accept None, int or `numpy.random.Generator` through `_rng.as_rng`.
 ZNE `seed` is a legacy alias, mutually exclusive with random_state. ZNE and CDR
 builtin folds share the same Generator flow and scale-major order. Custom
-scalers own their randomness. Equal seeds across versions need not give identical
+scalers own their randomness. Built-in ZNE records requested scales and realized
+folding weight ratios. `execute_with_zne` and `workflow.prepare` fit with the mean
+ratio in each scale group and reject collapsed groups before execution. In custom
+offline workflows, pass `zne.fold_weight_scales(circuits, num_to_average=...)` to
+`zne.combine_results`. The default request is 1, 3, 5 to avoid rounding collisions
+on short circuits. The ratios describe the pre-compilation folding design.
+The hardware adapter must verify that compiler optimizations preserve the folds.
+Equal seeds across versions need not give identical
 circuits: save circuits, seeds, version, compilation, layout, calibration snapshot
 and raw records. Split training/validation/test by complete circuit and source
 lineage, keeping compiled and derived variants in one partition. Audit structural

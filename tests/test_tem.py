@@ -136,6 +136,42 @@ def test_full_ic_average_recovers_several_observables_from_matching_noisy_state(
         assert details['standard_error'] is None
 
 
+def test_diagonal_tem_groups_terms_and_matches_balanced_ic_without_target_leakage():
+    circuit = QuantumCircuit(3)
+    circuit.h(2)
+    circuit.cx(2, 0)
+    circuit.s(2)
+    models = {1: tem.PauliLindbladNoise(('IZ', 'IX', 'ZI'), (.07, .13, .02))}
+    observable = {'YIX': 1., 'ZIZ': .3, 'IZI': .5, 'III': .1}
+    model = tem.build_mitigation_map(circuit, models)
+    bases = tem.pauli_measurement_bases(model, observable)
+    assert bases == ['YZX', 'ZZZ']
+    rho = noisy_density(circuit, models)
+    full = all_bases(3)
+    reference = tem.combine_results([readout(rho, b) for b in full], full, model, observable,
+                                    measurement_design='balanced', return_details=True)
+    actual = tem.execute_with_tem(circuit, lambda c: readout(rho, c.metadata['diting_q_tem']['basis']),
+                                  models, observable, measurement_design='pauli_diagonal',
+                                  return_details=True)
+    assert actual['expectation'] == pytest.approx(reference['expectation'], abs=1e-12)
+    assert actual['unmitigated_expectation'] == pytest.approx(reference['unmitigated_expectation'], abs=1e-12)
+    assert actual['unmitigated_expectation'] != pytest.approx(actual['expectation'])
+    assert actual['num_measurement_circuits'] == 2
+    with pytest.raises(ValueError, match='cover'):
+        tem.execute_with_tem(circuit, lambda c: pytest.fail('Called executor'), models, observable,
+                             measurement_design='pauli_diagonal', measurement_bases=['ZZZ'])
+
+
+def test_diagonal_tem_refuses_offdiagonal_transfer_before_acquisition():
+    circuit = QuantumCircuit(1)
+    circuit.id(0)
+    circuit.ry(.3, 0)
+    with pytest.raises(ValueError, match='omit significant transfer'):
+        tem.execute_with_tem(circuit, lambda c: pytest.fail('Called executor'),
+                             {0: tem.PauliLindbladNoise(('Z',), (.2,))}, {'Z': 1.},
+                             measurement_design='pauli_diagonal')
+
+
 def test_single_qubit_bit_flip_and_model_mismatch_counterexample():
     circuit = QuantumCircuit(1)
     circuit.id(0)

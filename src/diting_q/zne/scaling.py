@@ -329,4 +329,14 @@ def fold_gates_at_random(
         cargs = tuple(folded.clbits[i] for i in ci)
         folded.append(op, qargs, cargs)
 
+    base_weight = sum(weights)
+    added_weight = 2 * sum(weight * pairs for weight, pairs in zip(weights, num_folds_mask))
+    folded.metadata = {
+        **(folded.metadata or {}),
+        'diting_q_zne_folding': {
+            'requested_scale': float(scale_factor),
+            'fold_weight_scale': 1.0 + added_weight / base_weight if base_weight else 1.0,
+            'fold_pairs': sum(num_folds_mask),
+        },
+    }
     return folded

@@ -32,7 +32,7 @@ from .inference import (
     richardson_extrapolate,
 )
 from .scaling import UnfoldableCircuitError, fold_gates_at_random
-from .zne import combine_results, construct_circuits, execute_with_zne
+from .zne import combine_results, construct_circuits, execute_with_zne, fold_weight_scales
 
 __all__ = [
     # 噪声缩放
@@ -50,6 +50,7 @@ __all__ = [
     "poly_exp_extrapolate",
     # 高层 API
     "construct_circuits",
+    "fold_weight_scales",
     "combine_results",
     "execute_with_zne",
 ]

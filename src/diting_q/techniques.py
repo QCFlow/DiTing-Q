@@ -13,7 +13,7 @@ _ALL = (*_CORE, 'PEC-model', 'CDR', 'ML')
 
 
 def technique_contract(name):
-    """Describe coarse execution roles, independently of accuracy boundaries.
+    """Describe a technique's execution stages and output options.
 
     Roles are deliberately nonexclusive: VD/QSE/TEM need dedicated experiments
     even though their mitigation estimator runs after data acquisition.
@@ -24,6 +24,9 @@ def technique_contract(name):
     pre = name in {'PT', 'DD'}
     return {
         'technique': name,
+        'output_kinds': ('expectation', 'distribution'),
+        'distribution_strategy': ('native' if name in {'REM', 'PT', 'DD', 'ML', 'SV'}
+                                  else 'diagonal_moments'),
         'roles': (('circuit_preprocessing', 'ensemble_average') if name == 'PT'
                   else ('circuit_preprocessing', 'final_scheduling') if name == 'DD'
                   else ('experiment_design', 'postprocessing') if name in

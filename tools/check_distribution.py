@@ -24,7 +24,7 @@ DOCUMENT_PAIRS = [
     ("CHANGELOG.md", "CHANGELOG.zh-CN.md"),
     ("THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.zh-CN.md"),
     *[(f"docs/{stem}.md", f"docs/{stem}.zh-CN.md") for stem in
-      ("README", "WORKFLOW", "CONVENTIONS", "ADDING_A_TECHNIQUE", "RELEASE_CHECKLIST")],
+      ("README", "WORKFLOW", "CONVENTIONS", "ADDING_A_TECHNIQUE", "RELEASE_CHECKLIST", "observable_ml")],
     ("src/diting_q/rem/README.md", "src/diting_q/rem/README.zh-CN.md"),
 ]
 REQUIRED.update(name for pair in DOCUMENT_PAIRS for name in pair)

@@ -270,7 +270,7 @@ class EstimatorConventions(unittest.TestCase):
         with self.assertRaises(ValueError): zne.fold_gates_at_random(qc,2,seed=1,random_state=1)
         circuits=zne.construct_circuits(qc,[1,2,3],num_to_average=2,random_state=19)
         values=np.array([.9-.02*c.size() for c in circuits]).reshape(3,2).mean(axis=1)
-        expected=zne.combine_results([1,2,3],values)
+        expected=zne.combine_results(zne.fold_weight_scales(circuits, num_to_average=2),values)
         actual=zne.execute_with_zne(qc,lambda c:.9-.02*c.size(),scale_factors=[1,2,3],num_to_average=2,random_state=19)
         self.assertAlmostEqual(actual,expected)
 
